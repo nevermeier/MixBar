@@ -5,6 +5,7 @@ Cocktail-Rezepte als mobile-first Web-App (PWA, offline-fähig) – gebaut fürs
 - **Übersicht:** jedes Rezept als One-Pager-Karte (Bild, Glas, Methode, Eis, Zutaten, Garnitur, Variationen)
 - **Mix-Modus:** Zutaten abhaken + Portionsrechner (1–30 Drinks inkl. Flaschenbedarf) → Glas → ein Schritt pro Screen → Garnieren & Servieren
 - Wischen oder große Buttons, Timer bei Shake-/Rühr-Schritten, Display bleibt an (Wake Lock), Fortschrittsanzeige
+- **Getränkeauswahl:** Drinks, die gerade nicht verfügbar sind, über „Auswahl“ ausschalten – sie verschwinden aus Übersicht, Filtern, Suche und Variations-Verweisen (gespeichert pro Gerät)
 - **Eigene Fotos** pro Rezept per Kamera/Upload – lokal auf dem Gerät gespeichert (IndexedDB)
 
 ## Live

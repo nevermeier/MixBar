@@ -264,3 +264,67 @@ test('Handy: kein horizontales Scrollen, Buttons groß genug', async () => {
   assert.ok(b.height >= 64 && b.width >= 200, JSON.stringify(b));
   await ctx.close();
 });
+
+test('Getränkeauswahl: ausblenden wirkt auf Übersicht, Filter, Suche und Variationen – und bleibt gespeichert', async () => {
+  const { ctx, page, errors } = await open();
+  const ids = () => page.$$eval('.card', (c) => c.map((x) => x.dataset.id));
+  const chips = () => page.$$eval('.fchip', (c) => c.map((x) => x.textContent));
+
+  await page.click('.manage-btn');
+  await page.waitForSelector('#sheet.open');
+  assert.equal(await page.textContent('#selCount'), `${data.recipes.length} von ${data.recipes.length} sichtbar`);
+
+  // Sarti (einziger Spritz) und Passion Fruit Mojito ausblenden
+  await page.click('[data-toggle="sarti-spritz"]');
+  await page.click('[data-toggle="passion-fruit-mojito"]');
+  assert.equal(await page.getAttribute('[data-toggle="sarti-spritz"]', 'aria-checked'), 'false');
+  assert.equal(await page.textContent('#selCount'), `${data.recipes.length - 2} von ${data.recipes.length} sichtbar`);
+  await page.click('[data-sheet="done"]');
+  await page.waitForSelector('#sheet', { state: 'hidden' });
+
+  let list = await ids();
+  assert.ok(!list.includes('sarti-spritz') && !list.includes('passion-fruit-mojito'));
+  assert.equal(list.length, data.recipes.length - 2);
+  assert.ok(!(await chips()).includes('Spritz'), 'Filter-Chip ohne sichtbare Drinks verschwindet');
+  assert.equal(await page.$('.card[data-id="mojito"] [data-open="passion-fruit-mojito"]'), null, 'Variations-Chip ausgeblendet');
+  assert.equal(await page.textContent('#manageCount'), '2');
+  assert.match(await page.textContent('#hiddenNote'), /2 Getränke ausgeblendet/);
+
+  // Suche findet ausgeblendete Drinks nicht
+  await page.fill('#search', 'maracuja');
+  await page.waitForTimeout(300);
+  assert.deepEqual(await ids(), []);
+  await page.fill('#search', '');
+  await page.waitForTimeout(300);
+
+  // Aktiver Filter, dessen Drinks alle ausgeblendet werden, springt auf „Alle“
+  await page.click('[data-filter="tag:ube"]');
+  await page.click('.manage-btn');
+  for (const id of ['ube-espresso-martini', 'ube-colada', 'ube-white-russian']) await page.click(`[data-toggle="${id}"]`);
+  await page.click('[data-sheet="done"]');
+  await page.waitForSelector('#sheet', { state: 'hidden' });
+  assert.ok(!(await chips()).includes('Ube'));
+  assert.equal(await page.getAttribute('[data-filter="all"]', 'aria-pressed'), 'true');
+  assert.equal((await ids()).length, data.recipes.length - 5);
+
+  // Bleibt nach Neuladen erhalten
+  await page.reload();
+  await page.waitForSelector('.card');
+  assert.equal((await ids()).length, data.recipes.length - 5);
+
+  // Alle aus → Leer-Zustand mit Link, Alle ein → alles wieder da
+  await page.click('.manage-btn');
+  await page.click('[data-sel="none"]');
+  await page.click('[data-sheet="done"]');
+  await page.waitForSelector('#sheet', { state: 'hidden' });
+  assert.deepEqual(await ids(), []);
+  assert.match(await page.textContent('#empty'), /Alle Getränke sind ausgeblendet/);
+  await page.click('#empty [data-act="manage"]');
+  await page.click('[data-sel="all"]');
+  await page.click('[data-sheet="done"]');
+  await page.waitForSelector('#sheet', { state: 'hidden' });
+  assert.equal((await ids()).length, data.recipes.length);
+  assert.equal(await page.isHidden('#hiddenNote'), true);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
