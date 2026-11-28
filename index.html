@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>MixBar</title>
+  <meta name="description" content="Cocktail-Rezepte mit geführtem Mix-Modus">
+  <meta name="theme-color" content="#0B0A0D">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="MixBar">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar" id="topbar">
+      <div class="brand">
+        <h1>MixBar</h1>
+        <p class="brand-sub" id="brandSub">Heute Abend gemixt</p>
+      </div>
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="search" type="search" placeholder="Drink oder Zutat suchen" autocomplete="off" enterkeyhint="search">
+      </label>
+      <nav class="chips" id="chips" aria-label="Filter"></nav>
+    </header>
+
+    <main class="grid" id="grid" aria-live="polite"></main>
+    <p class="empty" id="empty" hidden>Nichts gefunden. Anderer Suchbegriff?</p>
+    <footer class="foot">Rezepte liegen in <code>data/recipes.json</code> · eigene Fotos bleiben auf diesem Gerät</footer>
+  </div>
+
+  <div class="detail" id="detail" hidden role="dialog" aria-modal="true" aria-label="Mix-Modus"></div>
+
+  <div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
+  <div class="sheet" id="sheet" hidden role="dialog" aria-label="Foto"></div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <input type="file" id="photoInput" accept="image/*" hidden>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
