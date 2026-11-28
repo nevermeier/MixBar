@@ -1,0 +1,14 @@
+{
+  "name": "mixbar",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Cocktail-Rezepte als PWA mit geführtem Mix-Modus",
+  "type": "module",
+  "scripts": {
+    "start": "node tests/server.mjs",
+    "test": "node --test --test-concurrency=1 \"tests/*.test.mjs\""
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

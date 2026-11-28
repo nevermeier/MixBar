@@ -8,7 +8,11 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const haptic = (p = 8) => { try { navigator.vibrate?.(p); } catch { /* iOS: keine Vibration-API */ } };
+const haptic = (p = 8) => {
+  // Nur nach einer echten Berührung vibrieren (Browser blockieren es sonst); iOS hat keine Vibration-API
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+  try { navigator.vibrate?.(p); } catch { /* ignorieren */ }
+};
 const nf = (v, d = 1) => v.toLocaleString('de-DE', { maximumFractionDigits: d });
 
 const store = {
@@ -408,9 +412,12 @@ function withTransition(update) {
 }
 
 async function openDetail(id, { push = true } = {}) {
+  await state.closing; // laufende Schließ-Animation abwarten
   const r = byId(id);
   if (!r || state.current) return;
   haptic(10);
+  const d0 = $('#detail');
+  delete d0.dataset.ready;
   state.current = r;
   state.step = 0;
   state.portions = store.get(`portions:${id}`, 1);
@@ -429,12 +436,23 @@ async function openDetail(id, { push = true } = {}) {
   $$('[style*="view-transition-name"]', d).forEach((el) => { el.style.viewTransitionName = ''; });
   if (!usesVT && !reducedMotion()) d.animate([{ opacity: 0, transform: 'translateY(24px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
   if (push) { history.pushState({ detail: id }, '', `#${id}`); state.pushed = true; }
+  d.dataset.ready = '1';
   requestWake();
 }
 
-async function closeDetail() {
+function closeDetail() {
+  if (!state.current) return state.closing;
+  state.closing = doClose().finally(() => { state.closing = null; });
+  return state.closing;
+}
+
+async function doClose() {
   const r = state.current;
-  if (!r) return;
+  state.current = null;
+  state.pushed = false;
+  // Anker aus der URL entfernen, damit ein Neuladen nicht wieder das Rezept öffnet
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  delete $('#detail').dataset.ready;
   resetTimer();
   releaseWake();
   const d = $('#detail');
@@ -453,7 +471,6 @@ async function closeDetail() {
     if (from && cardMedia) cardMedia.style.viewTransitionName = 'hero';
   });
   if (cardMedia) cardMedia.style.viewTransitionName = '';
-  state.current = null;
 }
 
 function requestClose() {
@@ -713,11 +730,17 @@ function bindEvents() {
     else if (e.key === 'Escape') requestClose();
   });
 
-  window.addEventListener('popstate', () => {
-    state.pushed = false;
-    if (state.current) closeDetail();
-    else if (location.hash.length > 1 && byId(location.hash.slice(1))) openDetail(location.hash.slice(1), { push: false });
-  });
+  // Zurück-Taste / Wischgeste des Systems und geänderter #anker
+  const syncWithUrl = async () => {
+    const target = location.hash.slice(1);
+    if (state.current && state.current.id !== target) {
+      state.pushed = false;
+      await closeDetail();
+    }
+    if (target && byId(target) && !state.current) openDetail(target, { push: false });
+  };
+  window.addEventListener('popstate', syncWithUrl);
+  window.addEventListener('hashchange', syncWithUrl);
 
   $('#photoInput').addEventListener('change', (e) => {
     const f = e.target.files?.[0];

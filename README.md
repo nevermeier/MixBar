@@ -7,16 +7,23 @@ Cocktail-Rezepte als mobile-first Web-App (PWA, offline-fähig) – gebaut fürs
 - Wischen oder große Buttons, Timer bei Shake-/Rühr-Schritten, Display bleibt an (Wake Lock), Fortschrittsanzeige
 - **Eigene Fotos** pro Rezept per Kamera/Upload – lokal auf dem Gerät gespeichert (IndexedDB)
 
-## Starten
+## Live
 
-Kein Build nötig – nur statisch ausliefern, z. B.:
+**https://nevermeier.github.io/MixBar/** – auf dem iPhone/iPad in Safari öffnen → Teilen → „Zum Home-Bildschirm“. Danach läuft die App auch offline.
+
+Jeder Push auf `main` wird automatisch getestet und per GitHub Actions auf GitHub Pages veröffentlicht (`.github/workflows/deploy.yml`).
+
+## Lokal starten & testen
+
+Kein Build nötig:
 
 ```bash
-python3 -m http.server 8000
-# → http://localhost:8000
+npm start            # → http://localhost:8000
+npm install && npx playwright install chromium   # einmalig für die Tests
+npm test             # Datenprüfung der Rezepte + End-to-End-Tests im Browser
 ```
 
-Für die Installation als App auf dem Homescreen und für den Offline-Modus muss die Seite über **HTTPS** laufen (z. B. GitHub Pages). Danach in Safari: Teilen → „Zum Home-Bildschirm“.
+Die Tests prüfen u. a. die Rezept-JSON (Platzhalter, Variationen, Flaschenangaben), Portionsrechner, Checkliste, Wischen, Timer, eigene Fotos, Offline-Modus und das Layout auf iPhone und iPad.
 
 ## Neues Rezept hinzufügen
 
