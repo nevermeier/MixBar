@@ -1,0 +1,429 @@
+{
+  "version": 1,
+  "collections": [
+    { "id": "ube", "name": "Ube" }
+  ],
+  "recipes": [
+    {
+      "id": "sarti-spritz",
+      "name": "Sarti Spritz",
+      "category": "Spritz",
+      "tags": [],
+      "variationOf": null,
+      "image": null,
+      "imageCredit": null,
+      "color": "#E5405E",
+      "accent": "#FF9A7A",
+      "art": { "garnish": "citrus", "ice": "cubes", "fill": 0.62 },
+      "glass": {
+        "type": "wine",
+        "name": "Weinglas",
+        "chill": false,
+        "chillNote": "Nicht nötig – das viele Eis kühlt alles herunter."
+      },
+      "ice": "Randvoll Eiswürfel",
+      "method": "Gebaut im Glas",
+      "ingredients": [
+        { "name": "Sarti Rosa", "amount": 6, "unit": "cl", "bottle": { "size": 70, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Prosecco oder Cava (Extra Dry)", "short": "Prosecco / Cava", "amount": 9, "unit": "cl", "bottle": { "size": 75, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Soda", "amount": 1, "unit": "Schuss", "perUnitCl": 3, "bottle": { "size": 100, "label": "Flasche (1 l)", "labelPlural": "Flaschen (1 l)" } },
+        { "name": "Orangen- oder Grapefruitscheibe", "amount": 1, "unit": "", "garnish": true }
+      ],
+      "steps": [
+        { "title": "Eis", "text": "Weinglas bis zum Rand mit Eiswürfeln füllen." },
+        { "title": "Schaumwein", "text": "{{1}} über das Eis gießen." },
+        { "title": "Sarti", "text": "{{0}} dazugeben – er sinkt ein und färbt den Drink von selbst." },
+        { "title": "Soda", "text": "Mit {{2}} toppen." },
+        { "title": "Verbinden", "text": "Einmal kurz und sanft mit dem Barlöffel umrühren – nur verbinden, nicht verquirlen, sonst geht die Perlage verloren." }
+      ],
+      "garnish": {
+        "text": "Orangen- oder Grapefruitscheibe",
+        "how": "Scheibe zwischen Eis und Glaswand ins Glas stecken.",
+        "options": ["Orange – rund & fruchtig", "Grapefruit – herber & frischer"]
+      },
+      "tips": [
+        "Sarti und Schaumwein gut gekühlt verwenden – dann schmilzt das Eis langsamer und der Spritz bleibt länger frisch.",
+        "Extra Dry ist süßer als Brut – mit Brut wird der Spritz trockener und bitterer."
+      ]
+    },
+    {
+      "id": "gin-tonic",
+      "name": "Gin Tonic",
+      "category": "Highball",
+      "tags": [],
+      "variationOf": null,
+      "image": null,
+      "imageCredit": null,
+      "color": "#BFE6DA",
+      "accent": "#9BE3CF",
+      "art": { "garnish": "cucumber", "ice": "cubes", "fill": 0.66, "bubbles": true },
+      "glass": {
+        "type": "copa",
+        "name": "Copa- / Ballonglas",
+        "chill": true,
+        "chillNote": "Wird direkt mit Eis kalt gerührt – kommt gleich als eigener Schritt."
+      },
+      "ice": "Randvoll Eiswürfel",
+      "method": "Gebaut im Glas",
+      "ingredients": [
+        { "name": "Gin", "amount": 5, "unit": "cl", "bottle": { "size": 70, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Tonic Water", "short": "Tonic", "amount": 15, "amountMax": 20, "unit": "cl", "bottle": { "size": 20, "label": "Fläschchen (0,2 l)", "labelPlural": "Fläschchen (0,2 l)" } },
+        { "name": "Garnitur passend zum Gin", "amount": 1, "unit": "", "garnish": true }
+      ],
+      "steps": [
+        { "title": "Eis", "text": "Copa-Glas randvoll mit Eiswürfeln füllen." },
+        { "title": "Kalt rühren", "text": "Mit dem Barlöffel das Eis im Glas kreisen lassen, bis das Glas außen beschlägt.", "timer": 20 },
+        { "title": "Abgießen", "text": "Schmelzwasser abgießen – das Eis bleibt im Glas." },
+        { "title": "Gin", "text": "{{0}} über das Eis gießen." },
+        { "title": "Tonic", "text": "{{1}} langsam am Barlöffel entlang eingießen – so bleibt die Kohlensäure erhalten." },
+        { "title": "Einmal rühren", "text": "Ein einziges Mal sanft von unten nach oben umrühren." }
+      ],
+      "garnish": {
+        "text": "Passend zum Gin",
+        "how": "Zeste über dem Glas ausdrücken, damit die Öle auf den Drink fallen, dann hineingeben.",
+        "options": ["Zitruszeste – klassischer London Dry", "Gurkenscheibe – florale Gins", "Wacholderbeeren – wacholderbetonte Gins"]
+      },
+      "tips": [
+        "Mehr Eis = weniger Verwässerung. Ein halb volles Glas schmilzt schneller.",
+        "Tonic immer gut gekühlt und frisch geöffnet – kleine Fläschchen sprudeln länger als große."
+      ]
+    },
+    {
+      "id": "mojito",
+      "name": "Mojito",
+      "category": "Highball",
+      "tags": [],
+      "variationOf": null,
+      "image": null,
+      "imageCredit": null,
+      "color": "#B8E08F",
+      "accent": "#A9E58A",
+      "art": { "garnish": "mint", "ice": "crushed", "fill": 0.86 },
+      "glass": {
+        "type": "highball",
+        "name": "Highball",
+        "chill": false,
+        "chillNote": "Nicht nötig – das Crushed Ice übernimmt das."
+      },
+      "ice": "Crushed Ice",
+      "method": "Gemuddelt & gerührt",
+      "ingredients": [
+        { "name": "Weißer Rum", "amount": 5, "unit": "cl", "bottle": { "size": 70, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Limette", "amount": 0.5, "unit": "", "note": "≈ 2,5 cl Saft", "plural": "Limetten" },
+        { "name": "Zuckersirup", "amount": 2, "unit": "cl", "bottle": { "size": 70, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Minzblätter", "amount": 10, "unit": "" },
+        { "name": "Soda", "amount": 4, "amountMax": 6, "unit": "cl", "note": "zum Toppen", "bottle": { "size": 100, "label": "Flasche (1 l)", "labelPlural": "Flaschen (1 l)" } },
+        { "name": "Minzzweig", "amount": 1, "unit": "", "garnish": true, "plural": "Minzzweige" },
+        { "name": "Limettenrad", "amount": 1, "unit": "", "garnish": true, "plural": "Limettenräder" }
+      ],
+      "steps": [
+        { "title": "Limette", "text": "{{1}} in Spalten schneiden und mit {{2}} ins Glas geben." },
+        { "title": "Muddeln", "text": "Mit dem Stößel kräftig muddeln, bis der Limettensaft austritt.", "timer": 10 },
+        { "title": "Minze", "text": "{{3}} dazugeben und nur leicht andrücken – nicht zerreiben, sonst wird's bitter." },
+        { "title": "Rum", "text": "{{0}} dazugießen." },
+        { "title": "Crushed Ice", "text": "Glas mit Crushed Ice füllen und mit dem Barlöffel von unten nach oben durchrühren.", "timer": 10 },
+        { "title": "Toppen", "text": "Mit {{4}} toppen und eine Krone Crushed Ice obendrauf setzen." }
+      ],
+      "garnish": {
+        "text": "Minzzweig & Limettenrad",
+        "how": "Minzzweig vorher einmal zwischen den Handflächen klatschen – das weckt das Aroma. Neben den Strohhalm stecken.",
+        "options": []
+      },
+      "tips": [
+        "Brauner Zucker statt Sirup gibt eine karamellige Note – dann etwas länger muddeln.",
+        "Nur die Blätter verwenden, die Stiele machen den Drink bitter."
+      ]
+    },
+    {
+      "id": "passion-fruit-mojito",
+      "name": "Passion Fruit Mojito",
+      "category": "Highball",
+      "tags": [],
+      "variationOf": "mojito",
+      "image": null,
+      "imageCredit": null,
+      "color": "#F2A93B",
+      "accent": "#FFC66B",
+      "art": { "garnish": "passion", "ice": "crushed", "fill": 0.86 },
+      "glass": {
+        "type": "highball",
+        "name": "Highball",
+        "chill": false,
+        "chillNote": "Nicht nötig – das Crushed Ice übernimmt das."
+      },
+      "ice": "Crushed Ice",
+      "method": "Gemuddelt & gerührt",
+      "ingredients": [
+        { "name": "Weißer Rum", "amount": 5, "unit": "cl", "bottle": { "size": 70, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Maracuja", "amount": 1, "unit": "", "note": "Fruchtfleisch", "plural": "Maracujas" },
+        { "name": "Maracujasirup", "amount": 2, "unit": "cl", "bottle": { "size": 70, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Limette", "amount": 0.5, "unit": "", "note": "in Spalten", "plural": "Limetten" },
+        { "name": "Minzblätter", "amount": 8, "amountMax": 10, "unit": "" },
+        { "name": "Soda", "amount": 4, "amountMax": 6, "unit": "cl", "note": "zum Toppen", "bottle": { "size": 100, "label": "Flasche (1 l)", "labelPlural": "Flaschen (1 l)" } },
+        { "name": "Maracuja (Garnitur)", "amount": 0.5, "unit": "", "garnish": true, "plural": "Maracujas (Garnitur)" },
+        { "name": "Minzzweig", "amount": 1, "unit": "", "garnish": true, "plural": "Minzzweige" }
+      ],
+      "steps": [
+        { "title": "Muddeln", "text": "{{3}} und {{2}} ins Glas geben und kräftig muddeln.", "timer": 10 },
+        { "title": "Minze", "text": "{{4}} dazugeben und nur leicht andrücken." },
+        { "title": "Frucht & Rum", "text": "Fruchtfleisch von {{1}} und {{0}} dazugeben." },
+        { "title": "Crushed Ice", "text": "Glas mit Crushed Ice füllen und von unten nach oben durchrühren.", "timer": 10 },
+        { "title": "Toppen", "text": "Mit {{5}} toppen und Crushed Ice nachfüllen." }
+      ],
+      "garnish": {
+        "text": "Halbe Maracuja & Minzzweig",
+        "how": "Die halbe Maracuja mit der Schnittfläche nach oben aufs Eis setzen, Minzzweig daneben.",
+        "options": []
+      },
+      "tips": [
+        "Reife Maracujas sind schrumpelig – die glatten sind noch sauer.",
+        "Wer's weniger süß mag, nimmt nur 1,5 cl Sirup."
+      ]
+    },
+    {
+      "id": "espresso-martini",
+      "name": "Espresso Martini",
+      "category": "Short Drink",
+      "tags": [],
+      "variationOf": null,
+      "image": null,
+      "imageCredit": null,
+      "color": "#3A2316",
+      "accent": "#E3B98C",
+      "art": { "garnish": "beans", "ice": "none", "fill": 0.8, "foam": "#C9A27A" },
+      "glass": {
+        "type": "martini",
+        "name": "Martini- / Coupetteglas",
+        "chill": true,
+        "chillNote": "10 Min. ins Gefrierfach – oder mit Eis und Wasser füllen und vor dem Abseihen ausleeren."
+      },
+      "ice": "Eis nur im Shaker",
+      "method": "Shaken · doppelt abseihen",
+      "ingredients": [
+        { "name": "Wodka", "amount": 4, "unit": "cl", "bottle": { "size": 70, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Kaffeelikör", "amount": 2, "unit": "cl", "bottle": { "size": 70, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Espresso", "amount": 3, "unit": "cl", "note": "frisch gezogen" },
+        { "name": "Zuckersirup", "amount": 1, "unit": "cl", "optional": true, "bottle": { "size": 70, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Kaffeebohnen", "amount": 3, "unit": "", "garnish": true }
+      ],
+      "steps": [
+        { "title": "Espresso", "text": "{{2}} frisch ziehen und kurz abkühlen lassen." },
+        { "title": "In den Shaker", "text": "{{0}}, {{1}}, den Espresso und nach Geschmack {{3}} in den Shaker geben." },
+        { "title": "Eis", "text": "Shaker randvoll mit Eis füllen und fest verschließen." },
+        { "title": "Hart shaken", "text": "So kräftig wie möglich shaken – das macht die Crema.", "timer": 15 },
+        { "title": "Doppelt abseihen", "text": "Glas leeren, falls mit Eiswasser gekühlt. Dann durch Hawthorne- und Feinsieb ins Glas abseihen." }
+      ],
+      "garnish": {
+        "text": "3 Kaffeebohnen",
+        "how": "Bohnen mittig auf den Schaum legen – sie stehen für Gesundheit, Wohlstand und Glück.",
+        "options": []
+      },
+      "tips": [
+        "Je frischer und heißer der Espresso in den Shaker kommt, desto stabiler die Crema – trotzdem kurz abkühlen, sonst schmilzt zu viel Eis.",
+        "Großes, hartes Eis verwenden – kleines Eis verwässert beim harten Shaken."
+      ]
+    },
+    {
+      "id": "ube-espresso-martini",
+      "name": "Ube Espresso Martini",
+      "category": "Short Drink",
+      "tags": ["ube"],
+      "variationOf": "espresso-martini",
+      "image": null,
+      "imageCredit": null,
+      "color": "#5B3470",
+      "accent": "#D7B4F0",
+      "art": { "garnish": "beans", "ice": "none", "fill": 0.8, "foam": "#B99BCB", "glass": "coupe" },
+      "glass": {
+        "type": "coupe",
+        "name": "Coupette",
+        "chill": true,
+        "chillNote": "10 Min. ins Gefrierfach – oder mit Eis und Wasser füllen und vor dem Abseihen ausleeren."
+      },
+      "ice": "Eis nur im Shaker",
+      "method": "Shaken · doppelt abseihen",
+      "ingredients": [
+        { "name": "Wodka", "amount": 3, "unit": "cl", "bottle": { "size": 70, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Ube-Likör", "amount": 2, "unit": "cl", "bottle": { "size": 70, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Kaffeelikör", "amount": 1.5, "unit": "cl", "bottle": { "size": 70, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Espresso", "amount": 3, "unit": "cl", "note": "frisch gezogen" },
+        { "name": "Kaffeebohnen", "amount": 3, "unit": "", "garnish": true }
+      ],
+      "steps": [
+        { "title": "Espresso", "text": "{{3}} frisch ziehen und kurz abkühlen lassen." },
+        { "title": "In den Shaker", "text": "{{0}}, {{1}}, {{2}} und den Espresso in den Shaker geben." },
+        { "title": "Eis", "text": "Shaker randvoll mit Eis füllen und fest verschließen." },
+        { "title": "Hart shaken", "text": "So kräftig wie möglich shaken.", "timer": 15 },
+        { "title": "Doppelt abseihen", "text": "Durch Hawthorne- und Feinsieb in die gekühlte Coupette abseihen." }
+      ],
+      "garnish": {
+        "text": "3 Kaffeebohnen",
+        "how": "Mittig auf den violett schimmernden Schaum legen.",
+        "options": []
+      },
+      "tips": [
+        "Ube bringt Vanille- und Nussaromen – ein Espresso mit wenig Säure passt am besten."
+      ]
+    },
+    {
+      "id": "pina-colada",
+      "name": "Piña Colada",
+      "category": "Tropical",
+      "tags": [],
+      "variationOf": null,
+      "image": null,
+      "imageCredit": null,
+      "color": "#F3E3B5",
+      "accent": "#FFE08A",
+      "art": { "garnish": "pineapple", "ice": "crushed", "fill": 0.8 },
+      "glass": {
+        "type": "hurricane",
+        "name": "Hurricane-Glas",
+        "chill": false,
+        "chillNote": "Nicht nötig – wird auf Crushed Ice serviert."
+      },
+      "ice": "Crushed Ice",
+      "method": "Shaken",
+      "ingredients": [
+        { "name": "Weißer Rum", "amount": 5, "unit": "cl", "bottle": { "size": 70, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Kokoscreme", "amount": 3, "unit": "cl", "bottle": { "size": 42.5, "label": "Dose", "labelPlural": "Dosen" } },
+        { "name": "Ananassaft", "amount": 9, "unit": "cl", "bottle": { "size": 100, "label": "Packung (1 l)", "labelPlural": "Packungen (1 l)" } },
+        { "name": "Limettensaft", "amount": 1, "unit": "cl", "optional": true },
+        { "name": "Ananasstück", "amount": 1, "unit": "", "garnish": true, "plural": "Ananasstücke" },
+        { "name": "Cocktailkirsche", "amount": 1, "unit": "", "garnish": true, "plural": "Cocktailkirschen" }
+      ],
+      "steps": [
+        { "title": "Glas", "text": "Hurricane-Glas mit Crushed Ice füllen." },
+        { "title": "In den Shaker", "text": "{{0}}, {{1}}, {{2}} und nach Geschmack {{3}} in den Shaker geben." },
+        { "title": "Shaken", "text": "Mit Eis kräftig shaken, bis der Shaker eiskalt ist.", "timer": 12 },
+        { "title": "Abseihen", "text": "Auf das Crushed Ice abseihen und mit etwas Crushed Ice krönen." }
+      ],
+      "garnish": {
+        "text": "Ananasstück & Cocktailkirsche",
+        "how": "Ananasstück an den Glasrand stecken, Kirsche daneben.",
+        "options": []
+      },
+      "tips": [
+        "Kokoscreme (z. B. Coco López) ist gesüßt – nicht mit Kokosmilch verwechseln.",
+        "Vor dem Öffnen die Dose kräftig schütteln."
+      ]
+    },
+    {
+      "id": "ube-colada",
+      "name": "Ube Colada",
+      "category": "Tropical",
+      "tags": ["ube"],
+      "variationOf": "pina-colada",
+      "image": null,
+      "imageCredit": null,
+      "color": "#9A6BC9",
+      "accent": "#DDBDF7",
+      "art": { "garnish": "pineapple", "ice": "crushed", "fill": 0.8 },
+      "glass": {
+        "type": "hurricane",
+        "name": "Hurricane-Glas",
+        "chill": false,
+        "chillNote": "Nicht nötig – wird auf Crushed Ice serviert."
+      },
+      "ice": "Crushed Ice",
+      "method": "Shaken",
+      "ingredients": [
+        { "name": "Weißer Rum", "amount": 4, "unit": "cl", "bottle": { "size": 70, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Ube-Likör", "amount": 3, "unit": "cl", "bottle": { "size": 70, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Ananassaft", "amount": 6, "unit": "cl", "bottle": { "size": 100, "label": "Packung (1 l)", "labelPlural": "Packungen (1 l)" } },
+        { "name": "Kokoscreme", "amount": 3, "unit": "cl", "bottle": { "size": 42.5, "label": "Dose", "labelPlural": "Dosen" } },
+        { "name": "Ananasstück", "amount": 1, "unit": "", "garnish": true, "plural": "Ananasstücke" }
+      ],
+      "steps": [
+        { "title": "Glas", "text": "Hurricane-Glas mit Crushed Ice füllen." },
+        { "title": "In den Shaker", "text": "{{0}}, {{1}}, {{2}} und {{3}} in den Shaker geben." },
+        { "title": "Shaken", "text": "Mit Eis kräftig shaken, bis der Shaker eiskalt ist.", "timer": 12 },
+        { "title": "Abseihen", "text": "Auf das Crushed Ice abseihen." }
+      ],
+      "garnish": {
+        "text": "Ananasstück",
+        "how": "An den Glasrand stecken.",
+        "options": []
+      },
+      "tips": [
+        "Die Farbe wird intensiver, wenn der Ube-Likör zuletzt über das Eis gegossen wird – schöner Farbverlauf."
+      ]
+    },
+    {
+      "id": "white-russian",
+      "name": "White Russian",
+      "category": "Creamy",
+      "tags": [],
+      "variationOf": null,
+      "image": null,
+      "imageCredit": null,
+      "color": "#5A3A26",
+      "accent": "#EBCFAE",
+      "art": { "garnish": "none", "ice": "cubes", "fill": 0.72, "layer": "#F1E6D6" },
+      "glass": {
+        "type": "tumbler",
+        "name": "Tumbler",
+        "chill": false,
+        "chillNote": "Nicht nötig – wird auf Eis gebaut."
+      },
+      "ice": "Eiswürfel",
+      "method": "Gebaut · Sahne gefloatet",
+      "ingredients": [
+        { "name": "Wodka", "amount": 5, "unit": "cl", "bottle": { "size": 70, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Kaffeelikör", "amount": 2, "unit": "cl", "bottle": { "size": 70, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Sahne", "amount": 3, "unit": "cl", "bottle": { "size": 20, "label": "Becher (200 ml)", "labelPlural": "Becher (200 ml)" } }
+      ],
+      "steps": [
+        { "title": "Eis", "text": "Tumbler mit Eiswürfeln füllen." },
+        { "title": "Wodka & Likör", "text": "{{0}} und {{1}} eingießen und kurz umrühren." },
+        { "title": "Sahne floaten", "text": "{{2}} langsam über den Rücken eines Barlöffels auf den Drink gießen, sodass sie oben schwimmt." }
+      ],
+      "garnish": {
+        "text": "Keine",
+        "how": "Ungerührt servieren – jeder rührt selbst, wenn er mag.",
+        "options": []
+      },
+      "tips": [
+        "Sahne kurz leicht anschlagen (noch flüssig) – dann floatet sie sauberer."
+      ]
+    },
+    {
+      "id": "ube-white-russian",
+      "name": "Ube White Russian",
+      "category": "Creamy",
+      "tags": ["ube"],
+      "variationOf": "white-russian",
+      "image": null,
+      "imageCredit": null,
+      "color": "#7E4FA8",
+      "accent": "#E2C7F6",
+      "art": { "garnish": "none", "ice": "cubes", "fill": 0.72, "layer": "#F3EAF7" },
+      "glass": {
+        "type": "tumbler",
+        "name": "Tumbler",
+        "chill": false,
+        "chillNote": "Nicht nötig – wird auf Eis gebaut."
+      },
+      "ice": "Eiswürfel",
+      "method": "Gebaut · Sahne gefloatet",
+      "ingredients": [
+        { "name": "Wodka", "amount": 4, "unit": "cl", "bottle": { "size": 70, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Ube-Likör", "amount": 3, "unit": "cl", "bottle": { "size": 70, "label": "Flasche", "labelPlural": "Flaschen" } },
+        { "name": "Sahne", "amount": 3, "unit": "cl", "bottle": { "size": 20, "label": "Becher (200 ml)", "labelPlural": "Becher (200 ml)" } }
+      ],
+      "steps": [
+        { "title": "Eis", "text": "Tumbler mit Eiswürfeln füllen." },
+        { "title": "Wodka & Ube", "text": "{{0}} und {{1}} eingießen und kurz umrühren." },
+        { "title": "Sahne floaten", "text": "{{2}} vorsichtig über den Rücken eines Barlöffels auf den Drink gießen, sodass sie oben schwimmt." }
+      ],
+      "garnish": {
+        "text": "Keine",
+        "how": "Ungerührt servieren – das Violett unter der weißen Sahne ist die Show.",
+        "options": []
+      },
+      "tips": [
+        "Sahne kurz leicht anschlagen (noch flüssig) – dann floatet sie sauberer."
+      ]
+    }
+  ]
+}
