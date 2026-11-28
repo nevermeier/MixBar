@@ -91,8 +91,11 @@ const state = {
   portions: 1,
   checked: new Map(),
   pushed: false,
+  hidden: new Set(store.get('hidden', [])), // ausgeblendete Getränke (pro Gerät)
 };
 const byId = (id) => state.recipes.find((r) => r.id === id);
+const isVisible = (r) => !state.hidden.has(r.id);
+const visibleRecipes = () => state.recipes.filter(isVisible);
 
 /* ───────────────────────── Medien ───────────────────────── */
 
@@ -142,7 +145,7 @@ function metaChips(r) {
 
 function cardHTML(r, i) {
   const base = r.variationOf && byId(r.variationOf);
-  const vars = state.recipes.filter((v) => v.variationOf === r.id);
+  const vars = state.recipes.filter((v) => v.variationOf === r.id && isVisible(v));
   const ings = r.ingredients.filter((x) => !x.garnish);
   return `<article class="card${base ? ' is-variation' : ''}" data-id="${r.id}" tabindex="0" role="button"
       aria-label="${esc(r.name)} – Mix-Modus starten" style="--drink:${r.color};--accent:${r.accent};--i:${i}">
@@ -162,16 +165,61 @@ function cardHTML(r, i) {
 }
 
 function renderChips() {
-  const cats = [...new Set(state.recipes.map((r) => r.category))];
-  const items = [['all', 'Alle'], ...cats.map((c) => [`cat:${c}`, c]), ...state.collections.map((c) => [`tag:${c.id}`, c.name])];
+  // Nur Filter anzeigen, für die es sichtbare Getränke gibt
+  const vis = visibleRecipes();
+  const cats = [...new Set(vis.map((r) => r.category))];
+  const cols = state.collections.filter((c) => vis.some((r) => (r.tags || []).includes(c.id)));
+  const items = [['all', 'Alle'], ...cats.map((c) => [`cat:${c}`, c]), ...cols.map((c) => [`tag:${c.id}`, c.name])];
+  if (!items.some(([k]) => k === state.filter)) state.filter = 'all';
   $('#chips').innerHTML = items.map(([k, l]) =>
     `<button class="fchip${state.filter === k ? ' on' : ''}" data-filter="${esc(k)}" aria-pressed="${state.filter === k}">${esc(l)}</button>`).join('');
 }
 
 function renderGrid() {
-  const list = orderedRecipes().filter(matches);
+  const list = orderedRecipes().filter(isVisible).filter(matches);
   $('#grid').innerHTML = list.map(cardHTML).join('');
+  const none = visibleRecipes().length === 0;
   $('#empty').hidden = list.length > 0;
+  $('#empty').innerHTML = none
+    ? 'Alle Getränke sind ausgeblendet. <button class="link" data-act="manage">Auswahl bearbeiten</button>'
+    : 'Nichts gefunden. Anderer Suchbegriff?';
+  const n = state.hidden.size;
+  const note = $('#hiddenNote');
+  note.hidden = n === 0 || none;
+  note.innerHTML = `${n} ${n === 1 ? 'Getränk' : 'Getränke'} ausgeblendet · <button class="link" data-act="manage">Auswahl bearbeiten</button>`;
+  $('#manageCount').textContent = n ? String(n) : '';
+}
+
+/* ── Getränkeauswahl: nicht verfügbare Drinks ausblenden ── */
+function selectionRowHTML(r) {
+  const on = isVisible(r);
+  const base = r.variationOf && byId(r.variationOf);
+  return `<li><button class="sel-row${base ? ' is-var' : ''}" data-toggle="${r.id}" role="switch" aria-checked="${on}" style="--drink:${r.color};--accent:${r.accent}">
+    <span class="sel-dot" aria-hidden="true"></span>
+    <span class="sel-name">${esc(r.name)}<small>${base ? `Variation von ${esc(base.name)}` : esc(r.category)}</small></span>
+    <span class="switch" aria-hidden="true"></span>
+  </button></li>`;
+}
+function selectionCount() {
+  const v = visibleRecipes().length;
+  return `${v} von ${state.recipes.length} sichtbar`;
+}
+function openManage() {
+  openSheet(`<p class="sheet-title">Getränkeauswahl</p>
+    <p class="sheet-sub">Was gerade nicht zur Auswahl steht, ausschalten – es verschwindet aus Übersicht, Filtern und Suche.</p>
+    <div class="sel-bar"><span id="selCount">${selectionCount()}</span>
+      <span><button class="link" data-sel="none">Alle aus</button><button class="link" data-sel="all">Alle ein</button></span></div>
+    <ul class="sel-list">${orderedRecipes().map(selectionRowHTML).join('')}</ul>
+    <button class="sheet-btn" data-sheet="done">Fertig</button>`);
+}
+function setHidden(ids, hide) {
+  ids.forEach((id) => (hide ? state.hidden.add(id) : state.hidden.delete(id)));
+  store.set('hidden', [...state.hidden]);
+  $$('#sheet [data-toggle]').forEach((b) => b.setAttribute('aria-checked', String(!state.hidden.has(b.dataset.toggle))));
+  const c = $('#selCount');
+  if (c) c.textContent = selectionCount();
+  renderChips();
+  renderGrid();
 }
 
 /* ───────────────────────── Detail / Mix-Modus ───────────────────────── */
@@ -749,6 +797,10 @@ function bindEvents() {
   });
   $('#sheetBackdrop').addEventListener('click', closeSheet);
   $('#sheet').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-toggle]');
+    if (t) { haptic(6); setHidden([t.dataset.toggle], !state.hidden.has(t.dataset.toggle)); return; }
+    const sel = e.target.closest('[data-sel]');
+    if (sel) { haptic(6); setHidden(state.recipes.map((r) => r.id), sel.dataset.sel === 'none'); return; }
     const b = e.target.closest('[data-sheet]');
     if (!b) return;
     const a = b.dataset.sheet;
@@ -756,6 +808,12 @@ function bindEvents() {
     if (a === 'reset') resetPhoto();
     closeSheet();
   });
+
+  // Getränkeauswahl öffnen (Kopfzeile, Hinweis unter dem Raster, Leer-Zustand)
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-act="manage"]') && !e.target.closest('#detail')) openManage();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
 
   // Topbar verdichtet sich beim Scrollen
   const tb = $('#topbar');

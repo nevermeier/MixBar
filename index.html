@@ -23,8 +23,14 @@
   <div id="app">
     <header class="topbar" id="topbar">
       <div class="brand">
-        <h1>MixBar</h1>
-        <p class="brand-sub" id="brandSub">Heute Abend gemixt</p>
+        <div>
+          <h1>MixBar</h1>
+          <p class="brand-sub" id="brandSub">Heute Abend gemixt</p>
+        </div>
+        <button class="manage-btn" data-act="manage" aria-label="Getränkeauswahl bearbeiten">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10m4 0h2M4 17h4m4 0h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+          <span>Auswahl</span><b id="manageCount"></b>
+        </button>
       </div>
       <label class="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -35,13 +41,14 @@
 
     <main class="grid" id="grid" aria-live="polite"></main>
     <p class="empty" id="empty" hidden>Nichts gefunden. Anderer Suchbegriff?</p>
+    <p class="hidden-note" id="hiddenNote" hidden></p>
     <footer class="foot">Rezepte liegen in <code>data/recipes.json</code> · eigene Fotos bleiben auf diesem Gerät</footer>
   </div>
 
   <div class="detail" id="detail" hidden role="dialog" aria-modal="true" aria-label="Mix-Modus"></div>
 
   <div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
-  <div class="sheet" id="sheet" hidden role="dialog" aria-label="Foto"></div>
+  <div class="sheet" id="sheet" hidden role="dialog" aria-label="Optionen"></div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <input type="file" id="photoInput" accept="image/*" hidden>
