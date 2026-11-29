@@ -1,5 +1,7 @@
-// MixBar Service Worker – App-Shell offline, Rezepte & Bilder mit Cache.
-const VERSION = 'mixbar-v7';
+// MixBar Service Worker – App offline verfügbar, Updates kommen trotzdem sofort an.
+//   App-Dateien (HTML, JS, CSS, Rezepte): erst Netz, offline aus dem Cache
+//   Bilder & Schriften: aus dem Cache, im Hintergrund auffrischen
+const VERSION = 'mixbar-v8';
 const SHELL = [
   './',
   'index.html',
@@ -17,9 +19,15 @@ const SHELL = [
   'icons/icon-512.png',
   'icons/apple-touch-icon.png',
 ];
+const NET_TIMEOUT = 4000; // danach (schlechtes Netz) lieber die gespeicherte Version zeigen
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' umgeht den HTTP-Cache – sonst landen u. U. noch die alten Dateien im neuen Offline-Speicher
+  e.waitUntil(
+    caches.open(VERSION)
+      .then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener('activate', (e) => {
@@ -30,28 +38,40 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+function networkFirst(request, cacheKey = request) {
+  const net = fetch(request, { cache: 'no-cache' }).then((res) => {
+    if (res && res.ok) {
+      const copy = res.clone();
+      caches.open(VERSION).then((c) => c.put(cacheKey, copy));
+    }
+    return res;
+  });
+  const timeout = new Promise((resolve) => { setTimeout(() => resolve(null), NET_TIMEOUT); });
+  const fromCache = () => caches.match(cacheKey, { ignoreSearch: true });
+  return Promise.race([net.catch(() => null), timeout]).then(async (res) => {
+    if (res) return res;
+    const cached = await fromCache();
+    return cached || net; // nichts gespeichert → doch aufs Netz warten
+  });
+}
+
 self.addEventListener('fetch', (e) => {
   const { request } = e;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
+  const same = url.origin === location.origin;
 
-  // Rezepte: erst Netz (damit neue Rezepte sofort da sind), offline aus dem Cache
-  if (url.origin === location.origin && url.pathname.endsWith('/data/recipes.json')) {
-    e.respondWith(
-      fetch(request)
-        .then((res) => { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(request, copy)); return res; })
-        .catch(() => caches.match(request)),
-    );
-    return;
-  }
-
-  // Navigation: App-Shell
   if (request.mode === 'navigate') {
-    e.respondWith(fetch(request).catch(() => caches.match('index.html')));
+    e.respondWith(networkFirst(request, 'index.html'));
     return;
   }
+  if (same && /\.(js|mjs|css|json|webmanifest|html)$/.test(url.pathname) && !url.pathname.endsWith('/local-config.js')) {
+    e.respondWith(networkFirst(request));
+    return;
+  }
+  if (same && url.pathname.endsWith('/local-config.js')) return; // nur lokal, nie speichern
 
-  // Alles andere (Shell, Fonts, Fotos): Cache zuerst, im Hintergrund auffrischen
+  // Bilder, Schriften: Cache zuerst, im Hintergrund auffrischen
   e.respondWith(
     caches.match(request).then((cached) => {
       const net = fetch(request)

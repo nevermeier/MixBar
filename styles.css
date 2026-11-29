@@ -309,7 +309,7 @@ code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--m
 .view-compact .variants { margin-top: 10px; gap: 6px; }
 .view-compact .vchip { height: 32px; max-width: 100%; padding: 0 12px 0 9px; font-size: var(--fs-sm); }
 .vchip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.view-compact .fav { width: 40px; height: 40px; top: 8px; right: 8px; }
+.view-compact .fav { width: 44px; height: 44px; top: 6px; right: 6px; }
 @media (hover: hover) { .view-compact .card:hover { transform: translateY(-3px); } }
 
 /* ───────────────────────── Mix-Modus ───────────────────────── */

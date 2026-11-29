@@ -258,6 +258,27 @@ test('Offline: nach dem ersten Besuch läuft die App ohne Netz', async () => {
   await ctx.close();
 });
 
+test('Updates kommen an: nach einer neuen Version läuft beim nächsten Öffnen der neue Code', async () => {
+  const { ctx, page } = await open();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  // „Neue Version“ von app.js auf dem Server
+  await ctx.route('**/js/app.js', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, body: `${await res.text()}\nwindow.__neu = true;` });
+  });
+  await page.reload();
+  await page.waitForSelector('.card');
+  assert.equal(await page.evaluate(() => window.__neu), true, 'neuer Code statt gespeicherter Version');
+  // Offline weiterhin aus dem Speicher
+  await ctx.unroute('**/js/app.js');
+  await ctx.setOffline(true);
+  await page.reload();
+  await page.waitForSelector('.card');
+  await ctx.close();
+});
+
 test('iPad: mehrspaltiges Raster, kein horizontales Scrollen', async () => {
   const { ctx, page } = await open({ viewport: { width: 1180, height: 820 }, hasTouch: true });
   const tops = await page.$$eval('.card', (c) => c.slice(0, 4).map((x) => Math.round(x.offsetTop)));
@@ -280,7 +301,7 @@ test('Handy: kein horizontales Scrollen, Buttons groß genug', async () => {
   // Touch-Ziele mindestens 40 px
   for (const sel of ['.fav', '.manage-btn', '[data-act="settings"]', '.fchip']) {
     const box = await (await page.$(sel)).boundingBox();
-    assert.ok(box.height >= 40 && box.width >= 40, `${sel} ${JSON.stringify(box)}`);
+    assert.ok(box.height >= 39.5 && box.width >= 39.5, `${sel} ${JSON.stringify(box)}`); // Subpixel-Rundung
   }
   await openRecipe(page, 'ube-colada');
   await page.waitForSelector('[data-act="next"]');
