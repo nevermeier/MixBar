@@ -1,6 +1,7 @@
 import { drinkArt, glassIcon } from './art.js';
 import { loadAllPhotos, savePhoto, deletePhoto, resizeImage } from './photos.js';
 import { initMixxer, OZ_CL, loadLocalSetup, takeKeyFromHash, saveKey } from './mixxer.js';
+import { planCups, cupCombos, nearestCombo } from './cups.js';
 
 /* ───────────────────────── Helpers ───────────────────────── */
 
@@ -60,7 +61,38 @@ function toOz(cl) {
   const v = Math.max(0.25, Math.abs(q - oz) <= Math.abs(t - oz) ? q : t);
   return { v, approx: Math.abs(v - oz) > 0.01 };
 }
+/* ── Cups: mit den eigenen Messbechern abmessen ── */
+const UNITS = ['cl', 'oz', 'cups'];
+const cupSizesCl = () => state.cups.sizes.filter((x) => x > 0).map((x) => (state.cups.unit === 'oz' ? x * OZ_CL : x));
+const cupLabel = (cl) => (state.cups.unit === 'oz' ? `${fmtCount(cl / OZ_CL)} oz` : `${nf(cl, 2)} cl`);
+const cupsSummary = () => [...state.cups.sizes].filter((x) => x > 0).sort((a, b) => a - b).map((x) => nf(x, 2)).join(' / ') + ` ${state.cups.unit}`;
+const planCache = new WeakMap();
+const recipeOf = (ing) => state.recipes.find((r) => r.ingredients.includes(ing));
+const clMid = (ing) => (ing.amountMax ? (ing.amount + ing.amountMax) / 2 : ing.amount);
+/** Skalierung + Becher-Kombination pro Zutat für ein Rezept (zwischengespeichert). */
+function cupPlan(r) {
+  const sig = cupSizesCl().join('/');
+  const hit = planCache.get(r);
+  if (hit && hit.sig === sig) return hit;
+  const cl = r.ingredients.filter((i) => i.unit === 'cl');
+  const p = planCups(cl.map(clMid), cupSizesCl());
+  const plan = { sig, s: p.s, ratio: p.ratio, byIng: new Map(cl.map((i, k) => [i, p.picks[k]])) };
+  planCache.set(r, plan);
+  return plan;
+}
+function cupText(ing, n) {
+  const r = recipeOf(ing);
+  const plan = r ? cupPlan(r) : null;
+  let pick = plan ? plan.byIng.get(ing) : nearestCombo(clMid(ing), cupCombos(cupSizesCl()));
+  const s = plan ? plan.s : 1;
+  if (!pick) return `${nf(clMid(ing) * s * n)} cl`; // zu viel zum Abmessen (z. B. Auffüllen)
+  const pieces = pick.parts.reduce((a, [, c]) => a + c, 0) * n;
+  if (pieces > 16) return `${nf(pick.v * n)} cl`; // große Runden: lieber Gesamtmenge
+  return pick.parts.map(([size, c]) => `${c * n}× ${cupLabel(size)}`).join(' + ');
+}
+
 function amountText(ing, n = 1) {
+  if (ing.unit === 'cl' && state.units === 'cups' && cupSizesCl().length) return cupText(ing, n);
   if (ing.unit === 'cl' && state.units === 'oz') {
     const a = toOz(ing.amount * n);
     const b = ing.amountMax ? toOz(ing.amountMax * n) : null;
@@ -114,7 +146,12 @@ const state = {
   missing: new Set(store.get('missing', [])), // Zutaten, die gerade fehlen
   favs: new Set(store.get('favs', [])),
   recent: store.get('recent', []),
-  units: store.get('units', 'cl') === 'oz' ? 'oz' : 'cl',
+  units: ['cl', 'oz', 'cups'].includes(store.get('units', 'cl')) ? store.get('units', 'cl') : 'cl',
+  cups: (() => {
+    const c = store.get('cups', null);
+    const sizes = Array.isArray(c?.sizes) ? c.sizes.map(Number).filter((x) => x > 0 && x <= 30).slice(0, 3) : [];
+    return { sizes: sizes.length ? sizes : [1.5, 3], unit: c?.unit === 'oz' ? 'oz' : 'cl' };
+  })(),
   view: store.get('view', 'compact') === 'detail' ? 'detail' : 'compact',
   barTab: 'drinks',
 };
@@ -338,12 +375,17 @@ function refreshBar() {
 
 /* ── Einstellungen ── */
 function unitsToggleHTML() {
-  return `<div class="units" role="group" aria-label="Einheit">${['cl', 'oz'].map((u) =>
-    `<button data-units="${u}" aria-pressed="${state.units === u}"${state.units === u ? ' class="on"' : ''}>${u}</button>`).join('')}</div>`;
+  return `<div class="units" role="group" aria-label="Einheit">${UNITS.map((u) =>
+    `<button data-units="${u}" aria-pressed="${state.units === u}"${state.units === u ? ' class="on"' : ''}>${u === 'cups' ? 'Cups' : u}</button>`).join('')}</div>`;
 }
 function openSettings() {
   openSheet(`<h2 class="sheet-title">Einstellungen</h2>
-    <div class="set-row"><div><b>Einheit</b><small>1 oz ≈ 3 cl · ½ oz ≈ 1,5 cl</small></div><div id="unitsTop">${unitsToggleHTML()}</div></div>
+    <div class="set-row wrap"><div><b>Einheit</b><small>1 oz ≈ 3 cl · ½ oz ≈ 1,5 cl · Cups = in deinen Messbechern</small></div><div id="unitsTop">${unitsToggleHTML()}</div></div>
+    <div class="set-row wrap cups-row"><div><b>Deine Cups</b><small>Größen deiner Messbecher. Das Rezept wird leicht skaliert, damit alles in die Becher passt – das Verhältnis bleibt so gut wie gleich.</small></div>
+      <div class="cup-fields">
+        ${[0, 1, 2].map((i) => `<label class="cup-field"><span class="sr-only">Becher ${i + 1}</span><input type="number" inputmode="decimal" min="0" max="30" step="0.25" data-cup="${i}" value="${state.cups.sizes[i] ?? ''}" placeholder="${i === 2 ? '–' : ''}" aria-label="Becher ${i + 1} (${state.cups.unit})"></label>`).join('')}
+        <div class="units" role="group" aria-label="Maßeinheit der Cups">${['cl', 'oz'].map((u) => `<button data-cupunit="${u}" aria-pressed="${state.cups.unit === u}"${state.cups.unit === u ? ' class="on"' : ''}>${u}</button>`).join('')}</div>
+      </div></div>
     <div class="set-row"><div><b>Ansicht</b><small>Kompakt zum Auswählen, ausführlich mit allen Zutaten</small></div>
       <div class="units" role="group" aria-label="Ansicht">${[['compact', 'Kompakt'], ['detail', 'Ausführlich']].map(([v, l]) =>
         `<button data-view="${v}" aria-pressed="${state.view === v}"${state.view === v ? ' class="on"' : ''}>${l}</button>`).join('')}</div></div>
@@ -408,11 +450,22 @@ function deleteCustomRecipe(id) {
 }
 
 function setUnits(u) {
-  if (u === state.units) return;
+  if (u === state.units || !UNITS.includes(u)) return;
   state.units = u;
   store.set('units', u);
   haptic(6);
   $$('.units [data-units]').forEach((b) => { const on = b.dataset.units === u; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  refreshAmounts();
+}
+function setCups(sizes, unit = state.cups.unit) {
+  const clean = sizes.map(Number).filter((x) => Number.isFinite(x) && x > 0 && x <= 30).slice(0, 3);
+  if (!clean.length) return;
+  state.cups = { sizes: clean, unit };
+  store.set('cups', state.cups);
+  $$('[data-cupunit]').forEach((b) => { const on = b.dataset.cupunit === unit; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  refreshAmounts();
+}
+function refreshAmounts() {
   renderGrid();
   const r = state.current;
   if (r) {
@@ -469,7 +522,8 @@ function checklistHTML(r) {
     const b = bottleInfo(ing, n);
     const l = litersText(ing, n);
     const missing = state.missing.has(ingKey(ing)) && !ing.garnish;
-    const sub = [missing ? 'fehlt in deiner Bar' : '', ing.note, ing.optional ? 'optional' : '', l ? `= ${l}` : ''].filter(Boolean).join(' · ');
+    const recipeAmt = state.units === 'cups' && ing.unit === 'cl' ? `Rezept ${nf(ing.amount * n)}${ing.amountMax ? `–${nf(ing.amountMax * n)}` : ''} cl` : '';
+    const sub = [missing ? 'fehlt in deiner Bar' : '', ing.note, ing.optional ? 'optional' : '', recipeAmt, l ? `= ${l}` : ''].filter(Boolean).join(' · ');
     const on = set.has(i);
     return `<li><button class="check${on ? ' on' : ''}${missing ? ' missing' : ''}" data-check="${i}" aria-pressed="${on}">
       <span class="box">${ICON.check}</span>
@@ -483,7 +537,12 @@ function checklistHTML(r) {
   const main = r.ingredients.map((x, i) => [x, i]).filter(([x]) => !x.garnish);
   const garn = r.ingredients.map((x, i) => [x, i]).filter(([x]) => x.garnish);
   const done = set.size;
-  return `<h3 class="section-h">Zutaten <span class="count">${done}/${r.ingredients.length} bereit</span></h3>
+  let cupNote = '';
+  if (state.units === 'cups' && r.ingredients.some((i) => i.unit === 'cl')) {
+    const pct = Math.round((cupPlan(r).ratio - 1) * 100);
+    cupNote = `<p class="cup-note">Abgemessen mit deinen Cups (${esc(cupsSummary())}). ${Math.abs(pct) >= 2 ? `Der Drink wird dadurch etwa ${Math.abs(pct)} % ${pct > 0 ? 'größer' : 'kleiner'} – ` : ''}das Verhältnis der Zutaten bleibt so gut wie gleich.</p>`;
+  }
+  return `<h3 class="section-h">Zutaten <span class="count">${done}/${r.ingredients.length} bereit</span></h3>${cupNote}
     <ul class="checklist">${main.map(([x, i]) => row(x, i)).join('')}</ul>
     ${garn.length ? `<h3 class="section-h">Garnitur</h3><ul class="checklist">${garn.map(([x, i]) => row(x, i)).join('')}</ul>` : ''}
     <button class="pill share-btn" data-act="shop">${ICON.share}<span>Einkaufsliste teilen</span></button>`;
@@ -821,7 +880,8 @@ async function shareShopping() {
   const n = state.portions;
   const lines = r.ingredients.map((ing) => {
     const b = bottleInfo(ing, n);
-    return `• ${amountText(ing, n)} ${ingName(ing, n)}${b ? ` (${b.text})` : ''}${state.missing.has(ingKey(ing)) ? ' – fehlt' : ''}`;
+    const amt = state.units === 'cups' && ing.unit === 'cl' ? `${nf(clMid(ing) * n)} cl` : amountText(ing, n); // Einkaufen in cl
+    return `• ${amt} ${ingName(ing, n)}${b ? ` (${b.text})` : ''}${state.missing.has(ingKey(ing)) ? ' – fehlt' : ''}`;
   });
   const text = `Einkaufsliste – ${r.name} für ${plural(n, 'Drink', 'Drinks')}\n${lines.join('\n')}`;
   try {
@@ -1170,6 +1230,8 @@ function bindEvents() {
     }
     const v = e.target.closest('[data-view]');
     if (v) { setView(v.dataset.view); return; }
+    const cu = e.target.closest('[data-cupunit]');
+    if (cu) { setCups(state.cups.sizes, cu.dataset.cupunit); return; }
     const b = e.target.closest('[data-sheet]');
     if (!b) return;
     const a = b.dataset.sheet;
@@ -1180,6 +1242,13 @@ function bindEvents() {
     closeSheet();
   });
   $('#sheet').addEventListener('keydown', (e) => trapFocus(e, $('#sheet')));
+  $('#sheet').addEventListener('change', (e) => {
+    if (!e.target.matches('[data-cup]')) return;
+    const sizes = $$('#sheet [data-cup]').map((el) => parseFloat(String(el.value).replace(',', '.'))).filter((x) => x > 0);
+    if (!sizes.length) { toast('Mindestens einen Becher angeben'); return; }
+    setCups(sizes);
+    if (state.units !== 'cups') setUnits('cups');
+  });
   bindSheetDrag();
 
   $('#toastAct').addEventListener('click', () => {

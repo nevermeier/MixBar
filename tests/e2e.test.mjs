@@ -564,3 +564,49 @@ test('Meine Bar: fehlende Zutaten markieren Drinks, „Jetzt mixbar“ filtert',
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('Cups: alles in den eigenen Messbechern (1,5 / 3 cl), einstellbar und proportional', async () => {
+  const { ctx, page, errors } = await open();
+  await setting(page, '[data-view="detail"]');
+  await setting(page, '#unitsTop [data-units="cups"]');
+  const amts = (id) => page.$$eval(`.card[data-id="${id}"] .amt`, (a) => a.map((x) => x.textContent));
+  assert.deepEqual(await amts('sarti-spritz'), ['2× 3 cl', '3× 3 cl', '1 Schuss']);
+  assert.deepEqual(await amts('white-russian'), ['1× 3 cl + 1× 1,5 cl', '1× 1,5 cl', '1× 3 cl']);
+
+  // Mix-Modus: Becher in Checkliste und Schritten, Hinweis auf Skalierung, Rezeptmenge zum Vergleich
+  await openRecipe(page, 'white-russian');
+  const list = await page.textContent('[data-checklist]');
+  assert.match(list, /Abgemessen mit deinen Cups \(1,5 \/ 3 cl\)/);
+  assert.match(list, /etwa 10 % kleiner/);
+  assert.match(list, /Rezept 5 cl/);
+  assert.ok((await page.textContent('#track')).includes('1× 3 cl + 1× 1,5 cl'));
+  await page.click('[data-act="plus"]');
+  assert.ok((await page.textContent('[data-checklist]')).includes('2× 3 cl + 2× 1,5 cl'), 'Portionen vervielfachen die Becher');
+  await page.click('[data-act="close"]');
+  await page.waitForSelector('#detail', { state: 'hidden' });
+
+  // Andere Becher: 2 und 4 cl
+  await page.click('[data-act="settings"]');
+  await page.fill('[data-cup="0"]', '2');
+  await page.fill('[data-cup="1"]', '4');
+  await page.press('[data-cup="1"]', 'Tab');
+  await page.click('[data-sheet="done"]');
+  await page.waitForSelector('#sheet', { state: 'hidden' });
+  assert.deepEqual(await amts('sarti-spritz'), ['1× 4 cl + 1× 2 cl', '2× 4 cl', '1 Schuss']);
+
+  // Becher in oz (1 oz = 3 cl): ½ und 1 oz
+  await page.click('[data-act="settings"]');
+  await page.fill('[data-cup="0"]', '0.5');
+  await page.fill('[data-cup="1"]', '1');
+  await page.press('[data-cup="1"]', 'Tab');
+  await page.click('[data-cupunit="oz"]');
+  await page.click('[data-sheet="done"]');
+  await page.waitForSelector('#sheet', { state: 'hidden' });
+  assert.deepEqual(await amts('sarti-spritz'), ['2× 1 oz', '3× 1 oz', '1 Schuss']);
+
+  await page.reload();
+  await page.waitForSelector('.card');
+  assert.deepEqual(await amts('sarti-spritz'), ['2× 1 oz', '3× 1 oz', '1 Schuss'], 'bleibt gespeichert');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
