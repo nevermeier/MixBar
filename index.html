@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <a class="skip" href="#grid">Zu den Drinks springen</a>
   <div id="app">
     <header class="topbar" id="topbar">
       <div class="brand">
@@ -28,21 +29,27 @@
           <p class="brand-sub" id="brandSub">Heute Abend gemixt</p>
         </div>
         <div class="top-actions">
-        <div id="unitsTop"></div>
-        <button class="manage-btn" data-act="manage" aria-label="Getränkeauswahl bearbeiten">
-          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10m4 0h2M4 17h4m4 0h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
-          <span>Auswahl</span><b id="manageCount"></b>
-        </button>
+          <button class="manage-btn" data-act="manage" aria-label="Meine Bar – verfügbare Drinks und Zutaten">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2h4v4l2 3v13H7V9l2-3Z"/><path d="M17 11h4l-1 9h-3"/></svg>
+            <span>Meine Bar</span><b id="manageCount"></b>
+          </button>
+          <button class="icon-btn settings-btn" data-act="settings" aria-label="Einstellungen">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+          </button>
         </div>
       </div>
       <label class="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <span class="sr-only">Suche</span>
         <input id="search" type="search" placeholder="Drink oder Zutat suchen" autocomplete="off" enterkeyhint="search">
       </label>
       <nav class="chips" id="chips" aria-label="Filter"></nav>
     </header>
 
-    <main class="grid" id="grid" aria-live="polite"></main>
+    <p class="result-bar" id="resultBar" aria-live="polite"><span id="resultCount"></span><button class="link" data-act="reset" id="resetBtn" hidden>Filter zurücksetzen</button></p>
+    <main class="grid view-compact" id="grid" aria-busy="true">
+      <div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div>
+    </main>
     <p class="empty" id="empty" hidden>Nichts gefunden. Anderer Suchbegriff?</p>
     <p class="hidden-note" id="hiddenNote" hidden></p>
     <footer class="foot">Rezepte liegen in <code>data/recipes.json</code> · eigene Fotos bleiben auf diesem Gerät</footer>
@@ -57,9 +64,9 @@
   <div class="detail" id="detail" hidden role="dialog" aria-modal="true" aria-label="Mix-Modus"></div>
 
   <div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
-  <div class="sheet" id="sheet" hidden role="dialog" aria-label="Optionen"></div>
+  <div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-label="Optionen" tabindex="-1"></div>
 
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastMsg"></span><button id="toastAct" class="toast-act" hidden></button></div>
   <input type="file" id="photoInput" accept="image/*" hidden>
 
   <script type="module" src="js/app.js"></script>

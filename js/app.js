@@ -15,6 +15,7 @@ const haptic = (p = 8) => {
   try { navigator.vibrate?.(p); } catch { /* ignorieren */ }
 };
 const nf = (v, d = 1) => v.toLocaleString('de-DE', { maximumFractionDigits: d });
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -36,6 +37,9 @@ const ICON = {
   bulb: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6m-5 3h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3Z"/></svg>',
   trash: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   play: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7Z"/></svg>',
+  heart: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.6-9.3-9.2C1.4 7.4 3.6 4 7 4c2 0 3.5 1.1 5 3 1.5-1.9 3-3 5-3 3.4 0 5.6 3.4 4.3 6.8C19.5 15.4 12 20 12 20Z"/></svg>',
+  list: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>',
+  share: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-7 5-5 5 5M5 14v6h14v-6"/></svg>',
 };
 
 /* ───────────────────────── Mengen ───────────────────────── */
@@ -107,21 +111,46 @@ const state = {
   checked: new Map(),
   pushed: false,
   hidden: new Set(store.get('hidden', [])), // ausgeblendete Getränke (pro Gerät)
+  missing: new Set(store.get('missing', [])), // Zutaten, die gerade fehlen
+  favs: new Set(store.get('favs', [])),
+  recent: store.get('recent', []),
   units: store.get('units', 'cl') === 'oz' ? 'oz' : 'cl',
+  view: store.get('view', 'compact') === 'detail' ? 'detail' : 'compact',
+  barTab: 'drinks',
 };
 const byId = (id) => state.recipes.find((r) => r.id === id);
 const isVisible = (r) => !state.hidden.has(r.id);
 const visibleRecipes = () => state.recipes.filter(isVisible);
 
+/* ── Meine Bar: Zutaten ── */
+const ingKey = (ing) => ing.name.trim().toLowerCase();
+const requiredIngs = (r) => r.ingredients.filter((i) => !i.garnish && !i.optional);
+const missingFor = (r) => requiredIngs(r).filter((i) => state.missing.has(ingKey(i)));
+function allIngredients() {
+  const map = new Map();
+  for (const r of state.recipes) {
+    for (const i of requiredIngs(r)) {
+      const k = ingKey(i);
+      const e = map.get(k) || { key: k, name: i.name, drinks: new Set() };
+      e.drinks.add(r.id);
+      map.set(k, e);
+    }
+  }
+  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+}
+
 /* ───────────────────────── Medien ───────────────────────── */
 
-function mediaHTML(r) {
+function mediaHTML(r, { lazy = false } = {}) {
   const own = state.photos.get(r.id);
-  const src = own || r.image;
+  const img = typeof r.image === 'object' && r.image ? r.image : { src: r.image };
+  const src = own || img.src;
   const art = `<div class="art-wrap">${drinkArt(r)}</div>`;
-  const credit = !own && r.image && r.imageCredit ? `<span class="credit">${esc(r.imageCredit)}</span>` : '';
+  const credit = !own && img.src && r.imageCredit ? `<span class="credit">${esc(r.imageCredit)}</span>` : '';
   if (!src) return art;
-  return `${art}<img src="${esc(src)}" alt="${esc(r.name)}" decoding="async" onload="this.classList.add('ok')" onerror="this.remove()">${credit}`;
+  // Illustration bleibt darunter liegen: sie ist der Platzhalter, bis das Foto geladen ist
+  const set = !own && img.srcset ? ` srcset="${esc(img.srcset)}" sizes="${esc(img.sizes || '(min-width: 768px) 33vw, 50vw')}"` : '';
+  return `${art}<img src="${esc(src)}"${set} alt="${esc(r.name)}" decoding="async"${lazy ? ' loading="lazy"' : ''} onload="this.classList.add('ok')" onerror="this.remove()">${credit}`;
 }
 
 function refreshMedia(id) {
@@ -145,6 +174,9 @@ function matches(r) {
   const f = state.filter;
   if (f.startsWith('cat:') && r.category !== f.slice(4)) return false;
   if (f.startsWith('tag:') && !(r.tags || []).includes(f.slice(4))) return false;
+  if (f === 'fav' && !state.favs.has(r.id)) return false;
+  if (f === 'recent' && !state.recent.includes(r.id)) return false;
+  if (f === 'can' && missingFor(r).length) return false;
   const q = state.query.trim().toLowerCase();
   if (!q) return true;
   const hay = [r.name, r.category, r.glass.name, r.method, ...r.ingredients.map((i) => i.name)].join(' ').toLowerCase();
@@ -159,23 +191,32 @@ function metaChips(r) {
   </div>`;
 }
 
+function favBtn(r) {
+  const on = state.favs.has(r.id);
+  return `<button class="fav" data-fav="${r.id}" aria-pressed="${on}" aria-label="${esc(r.name)} ${on ? 'aus Favoriten entfernen' : 'als Favorit merken'}">${ICON.heart}</button>`;
+}
+
 function cardHTML(r, i) {
   const base = r.variationOf && byId(r.variationOf);
   const vars = state.recipes.filter((v) => v.variationOf === r.id && isVisible(v));
   const ings = r.ingredients.filter((x) => !x.garnish);
-  return `<article class="card${base ? ' is-variation' : ''}" data-id="${r.id}" tabindex="0" role="button"
-      aria-label="${esc(r.name)} – Mix-Modus starten" style="--drink:${r.color};--accent:${r.accent};--i:${i}">
-    <div class="media" data-media="${r.id}">${mediaHTML(r)}</div>
+  const miss = missingFor(r);
+  const detail = state.view === 'detail';
+  const eyebrow = `${base ? `Variation von ${esc(base.name)}` : esc(r.category)}${r.custom ? '<span class="badge">Mixxer</span>' : ''}`;
+  return `<article class="card${base ? ' is-variation' : ''}${miss.length ? ' is-missing' : ''}" data-id="${r.id}" style="--drink:${r.color};--accent:${r.accent};--i:${i}">
+    <div class="media" data-media="${r.id}">${mediaHTML(r, { lazy: i > 3 })}</div>
+    ${favBtn(r)}
     <div class="card-body">
-      <p class="eyebrow">${base ? `Variation von ${esc(base.name)}` : esc(r.category)}${r.custom ? '<span class="badge">Mixxer</span>' : ''}</p>
-      <h2 class="name">${esc(r.name)}</h2>
-      ${metaChips(r)}
-      <ul class="ings">
+      <p class="eyebrow">${eyebrow}</p>
+      <h2 class="name"><button class="card-link" data-go="${r.id}">${esc(r.name)}<span class="sr-only"> – Mix-Modus starten</span></button></h2>
+      ${detail ? metaChips(r) : `<p class="card-sub">${esc(r.glass.name)} · ${esc(r.method)} · ${plural(ings.length, 'Zutat', 'Zutaten')}</p>`}
+      ${miss.length ? `<p class="miss">Fehlt: ${miss.map((x) => esc(x.name)).join(', ')}</p>` : ''}
+      ${detail ? `<ul class="ings">
         ${ings.map((x) => `<li><span class="amt">${amountText(x)}</span><span class="iname">${esc(x.name)}${x.note ? ` <small>${esc(x.note)}</small>` : ''}${x.optional ? ' <small>optional</small>' : ''}</span></li>`).join('')}
       </ul>
-      <p class="garnish">${ICON.leaf}<span><b>Garnitur</b>${esc(r.garnish.text)}</span></p>
-      ${vars.length ? `<div class="variants"><span>Variationen</span>${vars.map((v) => `<button class="vchip" data-open="${v.id}" style="--drink:${v.color};--accent:${v.accent}">${esc(v.name)}</button>`).join('')}</div>` : ''}
-      <div class="card-cta" aria-hidden="true"><span>Mixen</span>${ICON.arrowR}</div>
+      <p class="garnish">${ICON.leaf}<span><b>Garnitur</b>${esc(r.garnish.text)}</span></p>` : ''}
+      ${vars.length ? `<div class="variants">${detail ? '<span>Variationen</span>' : ''}${vars.map((v) => `<button class="vchip" data-open="${v.id}" style="--drink:${v.color};--accent:${v.accent}"><span class="sr-only">Variation </span>${esc(v.name)}</button>`).join('')}</div>` : ''}
+      ${detail ? `<div class="card-cta" aria-hidden="true"><span>Mixen</span>${ICON.arrowR}</div>` : ''}
     </div>
   </article>`;
 }
@@ -185,28 +226,63 @@ function renderChips() {
   const vis = visibleRecipes();
   const cats = [...new Set(vis.map((r) => r.category))];
   const cols = state.collections.filter((c) => vis.some((r) => (r.tags || []).includes(c.id)));
-  const items = [['all', 'Alle'], ...cats.map((c) => [`cat:${c}`, c]), ...cols.map((c) => [`tag:${c.id}`, c.name])];
+  const items = [['all', 'Alle']];
+  if (vis.some((r) => state.favs.has(r.id))) items.push(['fav', '♥ Favoriten']);
+  if (vis.some((r) => state.recent.includes(r.id))) items.push(['recent', 'Zuletzt gemixt']);
+  if (state.missing.size) items.push(['can', 'Jetzt mixbar']);
+  items.push(...cats.map((c) => [`cat:${c}`, c]), ...cols.map((c) => [`tag:${c.id}`, c.name]));
   if (!items.some(([k]) => k === state.filter)) state.filter = 'all';
   $('#chips').innerHTML = items.map(([k, l]) =>
     `<button class="fchip${state.filter === k ? ' on' : ''}" data-filter="${esc(k)}" aria-pressed="${state.filter === k}">${esc(l)}</button>`).join('');
 }
 
 function renderGrid() {
-  const list = orderedRecipes().filter(isVisible).filter(matches);
-  $('#grid').innerHTML = list.map(cardHTML).join('');
+  let list = orderedRecipes().filter(isVisible).filter(matches);
+  if (state.filter === 'recent') list = state.recent.map(byId).filter((r) => r && list.includes(r));
+  const grid = $('#grid');
+  grid.className = `grid view-${state.view}`;
+  grid.removeAttribute('aria-busy');
+  grid.innerHTML = list.map(cardHTML).join('');
   const none = visibleRecipes().length === 0;
   $('#empty').hidden = list.length > 0;
   $('#empty').innerHTML = none
-    ? 'Alle Getränke sind ausgeblendet. <button class="link" data-act="manage">Auswahl bearbeiten</button>'
-    : 'Nichts gefunden. Anderer Suchbegriff?';
+    ? 'Alle Getränke sind ausgeblendet. <button class="link" data-act="manage">Meine Bar bearbeiten</button>'
+    : state.filter === 'can'
+      ? 'Mit deinen Zutaten geht gerade nichts. <button class="link" data-act="manage">Meine Bar bearbeiten</button>'
+      : 'Nichts gefunden. <button class="link" data-act="reset">Filter zurücksetzen</button>';
   const n = state.hidden.size;
   const note = $('#hiddenNote');
   note.hidden = n === 0 || none;
-  note.innerHTML = `${n} ${n === 1 ? 'Getränk' : 'Getränke'} ausgeblendet · <button class="link" data-act="manage">Auswahl bearbeiten</button>`;
-  $('#manageCount').textContent = n ? String(n) : '';
+  note.innerHTML = `${plural(n, 'Getränk', 'Getränke')} ausgeblendet · <button class="link" data-act="manage">Meine Bar bearbeiten</button>`;
+  const badge = n + state.missing.size;
+  $('#manageCount').textContent = badge ? String(n || state.missing.size) : '';
+  const active = state.filter !== 'all' || state.query.trim();
+  $('#resultCount').textContent = plural(list.length, 'Drink', 'Drinks');
+  $('#resetBtn').hidden = !active;
 }
 
-/* ── Getränkeauswahl: nicht verfügbare Drinks ausblenden ── */
+function rerender() { renderChips(); renderGrid(); }
+
+/* ── Favoriten & zuletzt gemixt ── */
+function toggleFav(id) {
+  const on = !state.favs.has(id);
+  on ? state.favs.add(id) : state.favs.delete(id);
+  store.set('favs', [...state.favs]);
+  haptic(8);
+  $$(`[data-fav="${id}"]`).forEach((b) => {
+    b.setAttribute('aria-pressed', String(on));
+    b.setAttribute('aria-label', `${byId(id).name} ${on ? 'aus Favoriten entfernen' : 'als Favorit merken'}`);
+  });
+  renderChips();
+  if (state.filter === 'fav') renderGrid();
+  toast(on ? 'Als Favorit gemerkt' : 'Aus Favoriten entfernt');
+}
+function addRecent(id) {
+  state.recent = [id, ...state.recent.filter((x) => x !== id)].slice(0, 12);
+  store.set('recent', state.recent);
+}
+
+/* ── Meine Bar (Sheet) ── */
 function selectionRowHTML(r) {
   const on = isVisible(r);
   const base = r.variationOf && byId(r.variationOf);
@@ -216,18 +292,71 @@ function selectionRowHTML(r) {
     <span class="switch" aria-hidden="true"></span>
   </button>${r.custom ? `<button class="sel-del" data-delete="${r.id}" aria-label="${esc(r.name)} löschen">${ICON.trash}</button>` : ''}</li>`;
 }
-function selectionCount() {
-  const v = visibleRecipes().length;
-  return `${v} von ${state.recipes.length} sichtbar`;
+function ingRowHTML(e) {
+  const on = !state.missing.has(e.key);
+  return `<li class="sel-item"><button class="sel-row" data-ing="${esc(e.key)}" role="switch" aria-checked="${on}">
+    <span class="sel-name">${esc(e.name)}<small>für ${plural(e.drinks.size, 'Drink', 'Drinks')}</small></span>
+    <span class="switch" aria-hidden="true"></span>
+  </button></li>`;
 }
-function openManage() {
-  openSheet(`<p class="sheet-title">Getränkeauswahl</p>
-    <p class="sheet-sub">Was gerade nicht zur Auswahl steht, ausschalten – es verschwindet aus Übersicht, Filtern und Suche.</p>
+function selectionCount() {
+  return `${visibleRecipes().length} von ${state.recipes.length} sichtbar`;
+}
+function ingCount() {
+  const all = allIngredients();
+  return `${all.filter((e) => !state.missing.has(e.key)).length} von ${all.length} vorhanden`;
+}
+function barBodyHTML() {
+  if (state.barTab === 'ings') {
+    return `<p class="sheet-sub">Was fehlt, ausschalten – Drinks ohne alle Zutaten bekommen einen Hinweis, und der Filter „Jetzt mixbar“ zeigt, was geht.</p>
+      <div class="sel-bar"><span id="ingCount">${ingCount()}</span><span><button class="link" data-ingsel="all">Alles da</button></span></div>
+      <ul class="sel-list">${allIngredients().map(ingRowHTML).join('')}</ul>`;
+  }
+  return `<p class="sheet-sub">Was gerade nicht zur Auswahl steht, ausschalten – es verschwindet aus Übersicht, Filtern und Suche.</p>
     <div class="sel-bar"><span id="selCount">${selectionCount()}</span>
       <span><button class="link" data-sel="none">Alle aus</button><button class="link" data-sel="all">Alle ein</button></span></div>
-    <ul class="sel-list">${orderedRecipes().map(selectionRowHTML).join('')}</ul>
-    <button class="sheet-btn" data-sheet="done">Fertig</button>`);
+    <ul class="sel-list">${orderedRecipes().map(selectionRowHTML).join('')}</ul>`;
 }
+function openManage() {
+  openSheet(`<h2 class="sheet-title">Meine Bar</h2>
+    <div class="seg" role="tablist" aria-label="Meine Bar">
+      <button role="tab" data-bartab="drinks" aria-selected="${state.barTab === 'drinks'}">Drinks</button>
+      <button role="tab" data-bartab="ings" aria-selected="${state.barTab === 'ings'}">Zutaten</button>
+    </div>
+    <div class="bar-body" id="barBody" role="tabpanel">${barBodyHTML()}</div>
+    <button class="sheet-btn" data-sheet="done">Fertig</button>`, { label: 'Meine Bar' });
+}
+function refreshBar() {
+  const b = $('#barBody');
+  if (!b) return;
+  const scroll = $('.sel-list', b)?.scrollTop || 0;
+  b.innerHTML = barBodyHTML();
+  const l = $('.sel-list', b);
+  if (l) l.scrollTop = scroll;
+  $$('[data-bartab]').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.bartab === state.barTab)));
+}
+
+/* ── Einstellungen ── */
+function unitsToggleHTML() {
+  return `<div class="units" role="group" aria-label="Einheit">${['cl', 'oz'].map((u) =>
+    `<button data-units="${u}" aria-pressed="${state.units === u}"${state.units === u ? ' class="on"' : ''}>${u}</button>`).join('')}</div>`;
+}
+function openSettings() {
+  openSheet(`<h2 class="sheet-title">Einstellungen</h2>
+    <div class="set-row"><div><b>Einheit</b><small>1 oz ≈ 3 cl · ½ oz ≈ 1,5 cl</small></div><div id="unitsTop">${unitsToggleHTML()}</div></div>
+    <div class="set-row"><div><b>Ansicht</b><small>Kompakt zum Auswählen, ausführlich mit allen Zutaten</small></div>
+      <div class="units" role="group" aria-label="Ansicht">${[['compact', 'Kompakt'], ['detail', 'Ausführlich']].map(([v, l]) =>
+        `<button data-view="${v}" aria-pressed="${state.view === v}"${state.view === v ? ' class="on"' : ''}>${l}</button>`).join('')}</div></div>
+    <button class="sheet-btn" data-sheet="done">Fertig</button>`, { label: 'Einstellungen' });
+}
+function setView(v) {
+  if (v === state.view) return;
+  state.view = v;
+  store.set('view', v);
+  $$('[data-view]').forEach((b) => { const on = b.dataset.view === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  withTransition(renderGrid);
+}
+
 /* ── Eigene Rezepte (von Mixxer) ── */
 function saveCustom() {
   store.set('customRecipes', state.recipes.filter((r) => r.custom));
@@ -243,36 +372,47 @@ function addCustomRecipe(recipe, replaceId) {
   state.hidden.delete(recipe.id);
   store.set('hidden', [...state.hidden]);
   saveCustom();
-  renderChips();
-  renderGrid();
+  rerender();
   return recipe;
 }
-async function deleteCustomRecipe(id) {
+function deleteCustomRecipe(id) {
   const r = byId(id);
-  if (!r?.custom || !confirm(`„${r.name}“ endgültig löschen?`)) return;
-  state.recipes = state.recipes.filter((x) => x.id !== id);
+  if (!r?.custom) return;
+  const idx = state.recipes.indexOf(r);
+  const wasHidden = state.hidden.has(id);
+  state.recipes.splice(idx, 1);
   state.hidden.delete(id);
   store.set('hidden', [...state.hidden]);
   saveCustom();
-  if (state.photos.has(id)) { await deletePhoto(id).catch(() => {}); URL.revokeObjectURL(state.photos.get(id)); state.photos.delete(id); }
-  $('.sel-list').innerHTML = orderedRecipes().map(selectionRowHTML).join('');
-  $('#selCount').textContent = selectionCount();
-  renderChips();
-  renderGrid();
-  toast(`${r.name} gelöscht`);
+  refreshBar();
+  rerender();
+  haptic(10);
+  // Löschen mit „Rückgängig“ statt Rückfrage – das Foto wird erst endgültig entfernt, wenn die Meldung verschwindet
+  toast(`${r.name} gelöscht`, {
+    action: 'Rückgängig',
+    onAction: () => {
+      state.recipes.splice(Math.min(idx, state.recipes.length), 0, r);
+      if (wasHidden) state.hidden.add(id);
+      store.set('hidden', [...state.hidden]);
+      saveCustom();
+      refreshBar();
+      rerender();
+    },
+    onExpire: async () => {
+      if (byId(id) || !state.photos.has(id)) return;
+      await deletePhoto(id).catch(() => {});
+      URL.revokeObjectURL(state.photos.get(id));
+      state.photos.delete(id);
+    },
+  });
 }
 
-/* ── Einheiten cl / oz ── */
-function unitsToggleHTML() {
-  return `<div class="units" role="group" aria-label="Einheit">${['cl', 'oz'].map((u) =>
-    `<button data-units="${u}" aria-pressed="${state.units === u}"${state.units === u ? ' class="on"' : ''}>${u}</button>`).join('')}</div>`;
-}
 function setUnits(u) {
   if (u === state.units) return;
   state.units = u;
   store.set('units', u);
   haptic(6);
-  $$('.units button').forEach((b) => { const on = b.dataset.units === u; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  $$('.units [data-units]').forEach((b) => { const on = b.dataset.units === u; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
   renderGrid();
   const r = state.current;
   if (r) {
@@ -291,18 +431,26 @@ function setHidden(ids, hide) {
   $$('#sheet [data-toggle]').forEach((b) => b.setAttribute('aria-checked', String(!state.hidden.has(b.dataset.toggle))));
   const c = $('#selCount');
   if (c) c.textContent = selectionCount();
-  renderChips();
-  renderGrid();
+  rerender();
+}
+function setMissing(keys, missing) {
+  keys.forEach((k) => (missing ? state.missing.add(k) : state.missing.delete(k)));
+  store.set('missing', [...state.missing]);
+  $$('#sheet [data-ing]').forEach((b) => b.setAttribute('aria-checked', String(!state.missing.has(b.dataset.ing))));
+  const c = $('#ingCount');
+  if (c) c.textContent = ingCount();
+  rerender();
 }
 
 /* ───────────────────────── Detail / Mix-Modus ───────────────────────── */
 
 function buildSlides(r) {
+  const n = r.steps.length;
   return [
-    { kind: 'prep', label: 'Zutaten' },
-    { kind: 'glass', label: 'Glas' },
-    ...r.steps.map((s, i) => ({ kind: 'step', label: s.title || `Schritt ${i + 1}`, step: s, index: i })),
-    { kind: 'serve', label: 'Servieren' },
+    { kind: 'prep', label: 'Zutaten', phase: 'Vorbereiten', pos: '1/2' },
+    { kind: 'glass', label: 'Glas', phase: 'Vorbereiten', pos: '2/2' },
+    ...r.steps.map((s, i) => ({ kind: 'step', label: s.title || `Schritt ${i + 1}`, step: s, index: i, phase: 'Mixen', pos: `${i + 1}/${n}` })),
+    { kind: 'serve', label: 'Garnieren', phase: 'Servieren', pos: '' },
   ];
 }
 
@@ -320,9 +468,10 @@ function checklistHTML(r) {
   const row = (ing, i) => {
     const b = bottleInfo(ing, n);
     const l = litersText(ing, n);
-    const sub = [ing.note, ing.optional ? 'optional' : '', l ? `= ${l}` : ''].filter(Boolean).join(' · ');
+    const missing = state.missing.has(ingKey(ing)) && !ing.garnish;
+    const sub = [missing ? 'fehlt in deiner Bar' : '', ing.note, ing.optional ? 'optional' : '', l ? `= ${l}` : ''].filter(Boolean).join(' · ');
     const on = set.has(i);
-    return `<li><button class="check${on ? ' on' : ''}" data-check="${i}" aria-pressed="${on}">
+    return `<li><button class="check${on ? ' on' : ''}${missing ? ' missing' : ''}" data-check="${i}" aria-pressed="${on}">
       <span class="box">${ICON.check}</span>
       <span class="c-main">
         <span class="c-line"><span class="c-amt">${amountText(ing, n)}</span><span class="c-name">${esc(ingName(ing, n))}</span></span>
@@ -336,7 +485,8 @@ function checklistHTML(r) {
   const done = set.size;
   return `<h3 class="section-h">Zutaten <span class="count">${done}/${r.ingredients.length} bereit</span></h3>
     <ul class="checklist">${main.map(([x, i]) => row(x, i)).join('')}</ul>
-    ${garn.length ? `<h3 class="section-h">Garnitur</h3><ul class="checklist">${garn.map(([x, i]) => row(x, i)).join('')}</ul>` : ''}`;
+    ${garn.length ? `<h3 class="section-h">Garnitur</h3><ul class="checklist">${garn.map(([x, i]) => row(x, i)).join('')}</ul>` : ''}
+    <button class="pill share-btn" data-act="shop">${ICON.share}<span>Einkaufsliste teilen</span></button>`;
 }
 
 function portionsHTML() {
@@ -372,13 +522,15 @@ function slideHTML(r, s, i) {
       const base = r.variationOf && byId(r.variationOf);
       return `<section class="slide slide-prep" data-i="${i}">
         <div class="hero media" data-hero data-media="${r.id}">${mediaHTML(r)}</div>
-        <div class="hero-tools"><button class="pill glass" data-act="photo">${ICON.camera}<span>Eigenes Foto</span></button></div>
+        <div class="hero-tools">${favBtn(r).replace('class="fav"', 'class="fav pill-fav glass"')}<button class="pill glass" data-act="photo">${ICON.camera}<span>Eigenes Foto</span></button></div>
         <div class="slide-inner">
           <p class="eyebrow">${base ? `Variation von ${esc(base.name)}` : esc(r.category)}</p>
           <h2 class="d-name">${esc(r.name)}</h2>
           ${metaChips(r)}
-          <div class="block" data-portions>${portionsHTML()}</div>
-          <div class="block" data-checklist>${checklistHTML(r)}</div>
+          <div class="prep-cols">
+            <div class="block" data-portions>${portionsHTML()}</div>
+            <div class="block" data-checklist>${checklistHTML(r)}</div>
+          </div>
         </div>
       </section>`;
     }
@@ -400,8 +552,8 @@ function slideHTML(r, s, i) {
     case 'step':
       return `<section class="slide slide-step" data-i="${i}">
         <div class="slide-inner">
-          <p class="step-no" aria-hidden="true">${String(i + 1).padStart(2, '0')}</p>
-          <p class="eyebrow">${esc(s.label)}</p>
+          <p class="step-no" aria-hidden="true">${String(s.index + 1).padStart(2, '0')}</p>
+          <h2 class="sr-only">${esc(s.label)}</h2>
           <p class="step-text">${stepText(r, s.step.text)}</p>
           ${s.step.timer ? timerHTML(s.step.timer) : ''}
           <p class="count-note" data-pnote>${n > 1 ? `Mengen pro Glas · ${n} Gläser` : ''}</p>
@@ -411,7 +563,7 @@ function slideHTML(r, s, i) {
       const gar = r.garnish;
       return `<section class="slide slide-serve" data-i="${i}">
         <div class="target media" data-target data-media="${r.id}">${mediaHTML(r)}</div>
-        <span class="target-tag glass">Zielbild</span>
+        <span class="target-tag glass">So sieht er aus</span>
         <div class="slide-inner">
           <p class="eyebrow">Garnieren &amp; Servieren</p>
           <h2 class="big">${esc(gar.text)}</h2>
@@ -431,6 +583,9 @@ function renderDetail(r) {
   const d = $('#detail');
   d.style.setProperty('--drink', r.color);
   d.style.setProperty('--accent', r.accent);
+  d.setAttribute('aria-label', `Mix-Modus: ${r.name}`);
+  let prev = null;
+  const segs = state.slides.map((s) => { const start = prev && prev !== s.phase; prev = s.phase; return `<i${start ? ' class="ph"' : ''}></i>`; }).join('');
   d.innerHTML = `
     <div class="d-viewport" id="dViewport">
       <div class="track" id="track">${state.slides.map((s, i) => slideHTML(r, s, i)).join('')}</div>
@@ -438,10 +593,11 @@ function renderDetail(r) {
     <div class="d-top glass">
       <button class="icon-btn" data-act="close" aria-label="Schließen">${ICON.close}</button>
       <div class="d-progress">
-        <div class="segs">${state.slides.map(() => '<i></i>').join('')}</div>
-        <p class="d-label"><b id="dNum"></b><span id="dLbl"></span></p>
+        <div class="segs" aria-hidden="true">${segs}</div>
+        <p class="d-label" aria-live="polite"><b id="dNum"></b><span id="dLbl"></span></p>
       </div>
-      <span class="wake" id="wake" title="Display bleibt an" aria-label="Display bleibt an">${ICON.sun}</span>
+      <button class="icon-btn ings-btn" data-act="ings" aria-label="Zutaten ansehen">${ICON.list}</button>
+      <span class="wake" id="wake" role="img" aria-label="Display bleibt an">${ICON.sun}<span>an</span></span>
     </div>
     <div class="d-bottom">
       <button class="btn ghost" data-act="prev" aria-label="Zurück">${ICON.arrowL}</button>
@@ -460,13 +616,15 @@ function goTo(i, animate = true) {
   if (!track) return;
   track.style.transition = animate && !reducedMotion() ? '' : 'none';
   track.style.transform = `translate3d(${-100 * i}%,0,0)`;
-  $$('.segs i').forEach((el, k) => { el.className = k < i ? 'done' : k === i ? 'on' : ''; });
-  $('#dNum').textContent = `Schritt ${i + 1}/${state.slides.length}`;
-  $('#dLbl').textContent = state.slides[i].label;
+  $$('.segs i').forEach((el, k) => { el.classList.toggle('done', k < i); el.classList.toggle('on', k === i); });
+  const s = state.slides[i];
+  $('#dNum').textContent = s.pos ? `${s.phase} · ${s.pos}` : s.phase;
+  $('#dLbl').textContent = s.label;
   $$('.slide').forEach((el, k) => {
     el.setAttribute('aria-hidden', k !== i);
     el.inert = k !== i;
   });
+  $('.ings-btn').hidden = i === 0; // Auf dem Zutaten-Screen ist die Liste ja schon da
   const prev = $('[data-act="prev"]');
   prev.disabled = i === 0;
   const next = $('[data-act="next"]');
@@ -533,16 +691,19 @@ function withTransition(update) {
   return document.startViewTransition(update).finished.catch(() => {});
 }
 
+let detailOpener = null;
 async function openDetail(id, { push = true } = {}) {
   await state.closing; // laufende Schließ-Animation abwarten
   const r = byId(id);
   if (!r || state.current) return;
   haptic(10);
+  detailOpener = document.activeElement;
   const d0 = $('#detail');
   delete d0.dataset.ready;
   state.current = r;
   state.step = 0;
   state.portions = store.get(`portions:${id}`, 1);
+  addRecent(id);
   const cardMedia = $(`.card[data-id="${id}"] .media`);
   const d = $('#detail');
   if (cardMedia) cardMedia.style.viewTransitionName = 'hero';
@@ -559,6 +720,7 @@ async function openDetail(id, { push = true } = {}) {
   if (!usesVT && !reducedMotion()) d.animate([{ opacity: 0, transform: 'translateY(24px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
   if (push) { history.pushState({ detail: id }, '', `#${id}`); state.pushed = true; }
   d.dataset.ready = '1';
+  $('[data-act="close"]', d)?.focus({ preventScroll: true });
   requestWake();
 }
 
@@ -577,6 +739,7 @@ async function doClose() {
   delete $('#detail').dataset.ready;
   resetTimer();
   releaseWake();
+  if (!$('#sheet').hidden) closeSheet();
   const d = $('#detail');
   const slide = $$('.slide', d)[state.step];
   const from = slide && $('[data-hero],[data-target]', slide);
@@ -590,9 +753,12 @@ async function doClose() {
     d.hidden = true;
     d.innerHTML = '';
     document.body.classList.remove('detail-open');
+    renderChips(); // „Zuletzt gemixt“ kann neu sein
     if (from && cardMedia) cardMedia.style.viewTransitionName = 'hero';
   });
   if (cardMedia) cardMedia.style.viewTransitionName = '';
+  const back = detailOpener?.isConnected ? detailOpener : $(`.card[data-id="${r.id}"] .card-link`);
+  back?.focus({ preventScroll: true });
 }
 
 function requestClose() {
@@ -630,11 +796,38 @@ function toggleCheck(i) {
   set.has(i) ? set.delete(i) : set.add(i);
   state.checked.set(r.id, set);
   $('[data-checklist]', $('#detail')).innerHTML = checklistHTML(r);
+  $(`[data-check="${i}"]`, $('#detail'))?.focus({ preventScroll: true });
   haptic(8);
   if (set.size === r.ingredients.length) {
     $('[data-act="next"]').classList.add('pulse');
     toast('Alles bereit – los geht’s!');
   }
+}
+
+/* ── Zutaten während der Schritte ── */
+function openIngredients() {
+  const r = state.current;
+  const n = state.portions;
+  const rows = r.ingredients.map((ing) =>
+    `<li><span class="c-amt">${amountText(ing)}</span><span>${esc(ing.name)}${ing.garnish ? ' <small>Garnitur</small>' : ''}${n > 1 ? ` <small>· gesamt ${esc(amountText(ing, n))}</small>` : ''}</span></li>`).join('');
+  openSheet(`<h2 class="sheet-title">Zutaten pro Glas</h2>
+    <ul class="ing-sheet">${rows}</ul>
+    <button class="sheet-btn" data-sheet="done">Weiter mixen</button>`, { label: 'Zutaten' });
+}
+
+/* ── Einkaufsliste ── */
+async function shareShopping() {
+  const r = state.current;
+  const n = state.portions;
+  const lines = r.ingredients.map((ing) => {
+    const b = bottleInfo(ing, n);
+    return `• ${amountText(ing, n)} ${ingName(ing, n)}${b ? ` (${b.text})` : ''}${state.missing.has(ingKey(ing)) ? ' – fehlt' : ''}`;
+  });
+  const text = `Einkaufsliste – ${r.name} für ${plural(n, 'Drink', 'Drinks')}\n${lines.join('\n')}`;
+  try {
+    if (navigator.share) { await navigator.share({ title: `Einkaufsliste ${r.name}`, text }); return; }
+  } catch (e) { if (e?.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text); toast('Einkaufsliste kopiert'); } catch { toast('Teilen nicht möglich'); }
 }
 
 /* ── Timer ── */
@@ -745,10 +938,10 @@ function choosePhoto() {
   const r = state.current;
   photoTarget = r.id;
   if (state.photos.has(r.id)) {
-    openSheet(`<p class="sheet-title">Foto für ${esc(r.name)}</p>
+    openSheet(`<h2 class="sheet-title">Foto für ${esc(r.name)}</h2>
       <button class="sheet-btn" data-sheet="new">${ICON.camera}Neues Foto aufnehmen oder wählen</button>
       <button class="sheet-btn danger" data-sheet="reset">Standardbild wiederherstellen</button>
-      <button class="sheet-btn ghost" data-sheet="cancel">Abbrechen</button>`);
+      <button class="sheet-btn ghost" data-sheet="cancel">Abbrechen</button>`, { label: 'Foto' });
   } else {
     $('#photoInput').click();
   }
@@ -777,41 +970,102 @@ async function resetPhoto() {
   toast('Standardbild wiederhergestellt');
 }
 
-/* ── Sheet & Toast ── */
-function openSheet(html) {
+/* ── Sheet: Fokus halten, Wischen zum Schließen ── */
+let sheetOpener = null;
+let sheetTimer = null;
+function openSheet(html, { label = 'Optionen' } = {}) {
   const s = $('#sheet');
-  s.innerHTML = `<div class="sheet-grip"></div>${html}`;
+  clearTimeout(sheetTimer);
+  if (s.hidden) sheetOpener = document.activeElement;
+  s.innerHTML = `<div class="sheet-grip" aria-hidden="true"></div>${html}`;
+  s.setAttribute('aria-label', label);
+  s.style.transform = '';
   s.hidden = false;
   $('#sheetBackdrop').hidden = false;
-  requestAnimationFrame(() => { s.classList.add('open'); $('#sheetBackdrop').classList.add('open'); });
+  requestAnimationFrame(() => {
+    s.classList.add('open');
+    $('#sheetBackdrop').classList.add('open');
+    s.focus({ preventScroll: true });
+  });
 }
 function closeSheet() {
   const s = $('#sheet');
+  if (s.hidden) return;
   s.classList.remove('open');
+  s.style.transform = '';
   $('#sheetBackdrop').classList.remove('open');
-  setTimeout(() => { s.hidden = true; $('#sheetBackdrop').hidden = true; }, 260);
+  clearTimeout(sheetTimer);
+  sheetTimer = setTimeout(() => { s.hidden = true; $('#sheetBackdrop').hidden = true; }, 260);
+  if (sheetOpener?.isConnected) sheetOpener.focus({ preventScroll: true });
+  sheetOpener = null;
 }
+function trapFocus(e, root) {
+  if (e.key !== 'Tab') return;
+  const f = $$('button:not([disabled]):not([hidden]), input, textarea, [href], [tabindex]:not([tabindex="-1"])', root).filter((el) => el.offsetParent !== null);
+  if (!f.length) return;
+  const first = f[0];
+  const last = f[f.length - 1];
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === root)) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+}
+function bindSheetDrag() {
+  const s = $('#sheet');
+  let d = null;
+  s.addEventListener('pointerdown', (e) => {
+    // Nur am Griff bzw. an der Überschrift ziehen – Listen sollen normal scrollen
+    if (!e.target.closest('.sheet-grip, .sheet-title')) return;
+    d = { y: e.clientY, id: e.pointerId, dy: 0 };
+    s.setPointerCapture(e.pointerId);
+    s.style.transition = 'none';
+  });
+  s.addEventListener('pointermove', (e) => {
+    if (!d || e.pointerId !== d.id) return;
+    d.dy = Math.max(0, e.clientY - d.y);
+    s.style.transform = `translateY(${d.dy}px)`;
+  });
+  const end = (e) => {
+    if (!d || e.pointerId !== d.id) return;
+    s.style.transition = '';
+    if (d.dy > 90) closeSheet();
+    else s.style.transform = '';
+    d = null;
+  };
+  s.addEventListener('pointerup', end);
+  s.addEventListener('pointercancel', end);
+}
+
+/* ── Toast (optional mit „Rückgängig“) ── */
 let toastT;
-function toast(msg) {
+let toastCb = null;
+function toast(msg, { action, onAction, onExpire } = {}) {
   const t = $('#toast');
-  t.textContent = msg;
+  if (toastCb?.onExpire) toastCb.onExpire(); // vorherige Aktion endgültig machen
+  toastCb = action ? { onAction, onExpire } : null;
+  $('#toastMsg').textContent = msg;
+  const b = $('#toastAct');
+  b.hidden = !action;
+  b.textContent = action || '';
+  t.classList.toggle('has-action', !!action);
   t.classList.add('show');
   clearTimeout(toastT);
-  toastT = setTimeout(() => t.classList.remove('show'), 2400);
+  toastT = setTimeout(() => {
+    t.classList.remove('show');
+    const cb = toastCb;
+    toastCb = null;
+    cb?.onExpire?.();
+  }, action ? 5000 : 2400);
 }
 
 /* ───────────────────────── Events ───────────────────────── */
 
 function bindEvents() {
   $('#grid').addEventListener('click', (e) => {
+    const f = e.target.closest('[data-fav]');
+    if (f) { e.stopPropagation(); toggleFav(f.dataset.fav); return; }
     const v = e.target.closest('[data-open]');
     if (v) { e.stopPropagation(); openDetail(v.dataset.open); return; }
     const card = e.target.closest('.card');
     if (card) openDetail(card.dataset.id);
-  });
-  $('#grid').addEventListener('keydown', (e) => {
-    const card = e.target.closest('.card');
-    if (card && e.target === card && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openDetail(card.dataset.id); }
   });
   $('#chips').addEventListener('click', (e) => {
     const b = e.target.closest('[data-filter]');
@@ -820,6 +1074,7 @@ function bindEvents() {
     haptic(5);
     renderChips();
     withTransition(renderGrid);
+    b.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
   });
   let qT;
   $('#search').addEventListener('input', (e) => {
@@ -829,6 +1084,8 @@ function bindEvents() {
 
   const d = $('#detail');
   d.addEventListener('click', (e) => {
+    const f = e.target.closest('[data-fav]');
+    if (f) { toggleFav(f.dataset.fav); return; }
     const t = e.target.closest('[data-act],[data-check],[data-timer]');
     if (!t) return;
     if (t.dataset.timer) return toggleTimer(t);
@@ -840,13 +1097,15 @@ function bindEvents() {
       case 'minus': return setPortions(state.portions - 1);
       case 'plus': return setPortions(state.portions + 1);
       case 'photo': return choosePhoto();
+      case 'ings': return openIngredients();
+      case 'shop': return shareShopping();
       default:
     }
   });
   d.addEventListener('input', (e) => { if (e.target.matches('.p-range')) setPortions(+e.target.value); });
 
   document.addEventListener('keydown', (e) => {
-    if (!state.current || e.target.matches('input')) return;
+    if (!state.current || e.target.matches('input, textarea') || !$('#sheet').hidden) return;
     if (e.key === 'ArrowRight') goTo(state.step + 1);
     else if (e.key === 'ArrowLeft') goTo(state.step - 1);
     else if (e.key === 'Escape') requestClose();
@@ -873,10 +1132,29 @@ function bindEvents() {
   $('#sheet').addEventListener('click', (e) => {
     const del = e.target.closest('[data-delete]');
     if (del) { deleteCustomRecipe(del.dataset.delete); return; }
+    const tab = e.target.closest('[data-bartab]');
+    if (tab) { state.barTab = tab.dataset.bartab; refreshBar(); return; }
     const t = e.target.closest('[data-toggle]');
     if (t) { haptic(6); setHidden([t.dataset.toggle], !state.hidden.has(t.dataset.toggle)); return; }
+    const ing = e.target.closest('[data-ing]');
+    if (ing) { haptic(6); setMissing([ing.dataset.ing], !state.missing.has(ing.dataset.ing)); return; }
+    if (e.target.closest('[data-ingsel]')) { setMissing([...state.missing], false); return; }
     const sel = e.target.closest('[data-sel]');
-    if (sel) { haptic(6); setHidden(state.recipes.map((r) => r.id), sel.dataset.sel === 'none'); return; }
+    if (sel) {
+      haptic(6);
+      const before = [...state.hidden];
+      const hide = sel.dataset.sel === 'none';
+      setHidden(state.recipes.map((r) => r.id), hide);
+      if (hide) {
+        toast('Alle Drinks ausgeblendet', {
+          action: 'Rückgängig',
+          onAction: () => { state.hidden = new Set(before); setHidden([], false); },
+        });
+      }
+      return;
+    }
+    const v = e.target.closest('[data-view]');
+    if (v) { setView(v.dataset.view); return; }
     const b = e.target.closest('[data-sheet]');
     if (!b) return;
     const a = b.dataset.sheet;
@@ -884,18 +1162,45 @@ function bindEvents() {
     if (a === 'reset') resetPhoto();
     closeSheet();
   });
+  $('#sheet').addEventListener('keydown', (e) => trapFocus(e, $('#sheet')));
+  bindSheetDrag();
 
-  // Getränkeauswahl öffnen (Kopfzeile, Hinweis unter dem Raster, Leer-Zustand)
+  $('#toastAct').addEventListener('click', () => {
+    const cb = toastCb;
+    toastCb = null;
+    clearTimeout(toastT);
+    $('#toast').classList.remove('show');
+    cb?.onAction?.();
+    haptic(8);
+  });
+
+  // Kopfzeile, Hinweise, Leer-Zustand
   document.addEventListener('click', (e) => {
     const u = e.target.closest('[data-units]');
     if (u) { setUnits(u.dataset.units); return; }
-    if (e.target.closest('[data-act="manage"]') && !e.target.closest('#detail')) openManage();
+    if (e.target.closest('#detail')) return;
+    if (e.target.closest('[data-act="manage"]')) openManage();
+    else if (e.target.closest('[data-act="settings"]')) openSettings();
+    else if (e.target.closest('[data-act="reset"]')) {
+      state.filter = 'all';
+      state.query = '';
+      $('#search').value = '';
+      rerender();
+    } else if (e.target.closest('[data-act="retry"]')) location.reload();
   });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#sheet').hidden) { e.stopImmediatePropagation(); closeSheet(); } }, true);
 
-  // Topbar verdichtet sich beim Scrollen
+  // Kopfzeile verdichtet sich beim Scrollen, Mixxer-Button wird beim Runterscrollen klein
   const tb = $('#topbar');
-  addEventListener('scroll', () => tb.classList.toggle('scrolled', scrollY > 8), { passive: true });
+  let lastY = scrollY;
+  addEventListener('scroll', () => {
+    const y = scrollY;
+    tb.classList.toggle('scrolled', y > 8);
+    if (Math.abs(y - lastY) > 6) {
+      document.body.classList.toggle('fab-mini', y > lastY && y > 120);
+      lastY = y;
+    }
+  }, { passive: true });
 }
 
 /* ───────────────────────── Start ───────────────────────── */
@@ -905,15 +1210,16 @@ async function init() {
   $('#brandSub').textContent = h >= 5 && h < 17 ? 'Bereit für den Aperitivo?' : 'Was mixen wir heute?';
   bindEvents();
   const [data, photos] = await Promise.all([
-    fetch('data/recipes.json').then((r) => r.json()),
-    loadAllPhotos(),
+    fetch('data/recipes.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }),
+    loadAllPhotos().catch(() => new Map()),
   ]);
   const builtin = new Set(data.recipes.map((r) => r.id));
   const custom = store.get('customRecipes', []).filter((r) => r && r.id && !builtin.has(r.id)).map((r) => ({ ...r, custom: true }));
   state.recipes = [...data.recipes, ...custom];
   state.collections = data.collections || [];
   state.photos = photos;
-  $('#unitsTop').innerHTML = unitsToggleHTML();
+  const known = new Set(state.recipes.map((r) => r.id));
+  state.recent = state.recent.filter((id) => known.has(id));
   initMixxer({
     recipes: () => state.recipes,
     collections: () => state.collections.map((c) => c.id),
@@ -921,8 +1227,7 @@ async function init() {
     open: (id) => openDetail(id),
     esc, toast, haptic, drinkArt, amountText,
   });
-  renderChips();
-  renderGrid();
+  rerender();
   const id = location.hash.slice(1);
   if (id && byId(id)) {
     history.replaceState(null, '', location.pathname + location.search);
@@ -932,7 +1237,9 @@ async function init() {
 
 init().catch((e) => {
   console.error(e);
-  $('#grid').innerHTML = '<p class="empty">Rezepte konnten nicht geladen werden.</p>';
+  const g = $('#grid');
+  g.removeAttribute('aria-busy');
+  g.innerHTML = '<div class="load-error"><p>Rezepte konnten nicht geladen werden.</p><button class="sheet-btn" data-act="retry">Erneut versuchen</button></div>';
 });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {

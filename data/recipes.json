@@ -14,7 +14,7 @@
       "imageCredit": null,
       "color": "#E5405E",
       "accent": "#FF9A7A",
-      "art": { "garnish": "citrus", "ice": "cubes", "fill": 0.62 },
+      "art": { "garnish": [], "inside": ["citrus-slice"], "texture": "sparkling", "ice": "cubes", "fill": 0.62 },
       "glass": {
         "type": "wine",
         "name": "Weinglas",
@@ -56,7 +56,7 @@
       "imageCredit": null,
       "color": "#BFE6DA",
       "accent": "#9BE3CF",
-      "art": { "garnish": "cucumber", "ice": "cubes", "fill": 0.66, "bubbles": true },
+      "art": { "garnish": ["lemon-zest", "juniper"], "inside": [], "texture": "sparkling", "ice": "cubes", "fill": 0.66 },
       "glass": {
         "type": "copa",
         "name": "Copa- / Ballonglas",
@@ -98,7 +98,7 @@
       "imageCredit": null,
       "color": "#B8E08F",
       "accent": "#A9E58A",
-      "art": { "garnish": "mint", "ice": "crushed", "fill": 0.86 },
+      "art": { "garnish": ["mint", "lime-wheel", "straw"], "inside": ["lime-pieces", "mint-leaves"], "texture": "sparkling", "ice": "crushed", "fill": 0.86 },
       "glass": {
         "type": "highball",
         "name": "Highball",
@@ -144,7 +144,7 @@
       "imageCredit": null,
       "color": "#F2A93B",
       "accent": "#FFC66B",
-      "art": { "garnish": "passion", "ice": "crushed", "fill": 0.86 },
+      "art": { "garnish": ["passion", "mint", "straw"], "inside": ["passion-seeds", "mint-leaves", "lime-pieces"], "texture": "sparkling", "ice": "crushed", "fill": 0.86 },
       "glass": {
         "type": "highball",
         "name": "Highball",
@@ -190,7 +190,7 @@
       "imageCredit": null,
       "color": "#3A2316",
       "accent": "#E3B98C",
-      "art": { "garnish": "beans", "ice": "none", "fill": 0.8, "foam": "#C9A27A" },
+      "art": { "garnish": ["beans"], "inside": [], "texture": "foam", "ice": "none", "fill": 0.8, "foam": "#C9A27A" },
       "glass": {
         "type": "martini",
         "name": "Martini- / Coupetteglas",
@@ -233,7 +233,7 @@
       "imageCredit": null,
       "color": "#5B3470",
       "accent": "#D7B4F0",
-      "art": { "garnish": "beans", "ice": "none", "fill": 0.8, "foam": "#B99BCB", "glass": "coupe" },
+      "art": { "garnish": ["beans"], "inside": [], "texture": "foam", "ice": "none", "fill": 0.8, "foam": "#B99BCB", "glass": "coupe" },
       "glass": {
         "type": "coupe",
         "name": "Coupette",
@@ -275,7 +275,7 @@
       "imageCredit": null,
       "color": "#F3E3B5",
       "accent": "#FFE08A",
-      "art": { "garnish": "pineapple", "ice": "crushed", "fill": 0.8 },
+      "art": { "garnish": ["pineapple", "cherry", "straw"], "inside": [], "texture": "creamy", "ice": "crushed", "fill": 0.8 },
       "glass": {
         "type": "hurricane",
         "name": "Hurricane-Glas",
@@ -318,7 +318,7 @@
       "imageCredit": null,
       "color": "#9A6BC9",
       "accent": "#DDBDF7",
-      "art": { "garnish": "pineapple", "ice": "crushed", "fill": 0.8 },
+      "art": { "garnish": ["pineapple", "straw"], "inside": [], "texture": "creamy", "ice": "crushed", "fill": 0.8 },
       "glass": {
         "type": "hurricane",
         "name": "Hurricane-Glas",
@@ -359,7 +359,7 @@
       "imageCredit": null,
       "color": "#5A3A26",
       "accent": "#EBCFAE",
-      "art": { "garnish": "none", "ice": "cubes", "fill": 0.72, "layer": "#F1E6D6" },
+      "art": { "garnish": [], "inside": [], "texture": "layered", "ice": "cubes", "fill": 0.72, "layer": "#F1E6D6" },
       "glass": {
         "type": "tumbler",
         "name": "Tumbler",
@@ -397,7 +397,7 @@
       "imageCredit": null,
       "color": "#7E4FA8",
       "accent": "#E2C7F6",
-      "art": { "garnish": "none", "ice": "cubes", "fill": 0.72, "layer": "#F3EAF7" },
+      "art": { "garnish": [], "inside": [], "texture": "layered", "ice": "cubes", "fill": 0.72, "layer": "#F3EAF7" },
       "glass": {
         "type": "tumbler",
         "name": "Tumbler",

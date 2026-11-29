@@ -32,6 +32,13 @@ async function open(ctxOpts = PHONE, path = '') {
 }
 
 const next = (p) => p.click('[data-act="next"]');
+async function setting(page, sel) {
+  await page.click('[data-act="settings"]');
+  await page.waitForSelector('#sheet.open');
+  await page.click(sel);
+  await page.click('[data-sheet="done"]');
+  await page.waitForSelector('#sheet', { state: 'hidden' });
+}
 async function openRecipe(page, id) {
   await page.click(`.card[data-id="${id}"]`);
   await page.waitForSelector('#detail[data-ready]'); // Übergangsanimation beendet
@@ -47,7 +54,10 @@ test('Übersicht zeigt alle Rezepte, Variationen direkt nach der Basis', async (
     assert.ok(vi > bi, `${r.id} steht nach ${r.variationOf}`);
     assert.ok(await page.$(`.card[data-id="${r.variationOf}"] [data-open="${r.id}"]`), `Variations-Chip ${r.id}`);
   }
-  // Karte = One-Pager: Name, Glas, Zutaten, Methode, Garnitur
+  // Kompakt: Name, Glas, Methode, Anzahl Zutaten
+  assert.match(await page.textContent('.card[data-id="sarti-spritz"]'), /Sarti Spritz[\s\S]*Weinglas · Gebaut im Glas · 3 Zutaten/);
+  // Ausführlich = One-Pager: Name, Glas, Zutaten, Methode, Garnitur
+  await setting(page, '[data-view="detail"]');
   const sarti = await page.textContent('.card[data-id="sarti-spritz"]');
   for (const s of ['Sarti Spritz', 'Weinglas', 'Gebaut im Glas', '6 cl', 'Sarti Rosa', '9 cl', '1 Schuss', 'Orangen- oder Grapefruitscheibe']) assert.ok(sarti.includes(s), s);
   assert.deepEqual(errors, []);
@@ -73,7 +83,7 @@ test('Sarti Spritz: Portionsrechner, Checkliste und alle Schritte', async () => 
   const { ctx, page, errors } = await open();
   await openRecipe(page, 'sarti-spritz');
   await page.waitForSelector('#dNum');
-  assert.equal(await page.textContent('#dNum'), 'Schritt 1/8');
+  assert.equal(await page.textContent('#dNum'), 'Vorbereiten · 1/2');
   assert.equal(await page.isDisabled('[data-act="prev"]'), true);
 
   for (let i = 0; i < 3; i++) await page.click('[data-act="plus"]');
@@ -101,7 +111,7 @@ test('Sarti Spritz: Portionsrechner, Checkliste und alle Schritte', async () => 
   // Glas
   await next(page);
   await page.waitForTimeout(150);
-  assert.equal(await page.textContent('#dNum'), 'Schritt 2/8');
+  assert.equal(await page.textContent('#dNum'), 'Vorbereiten · 2/2');
   const glass = await page.textContent('.slide-glass');
   assert.ok(glass.includes('Weinglas') && glass.includes('Nicht vorkühlen') && glass.includes('29 Gläser'), glass);
 
@@ -110,11 +120,12 @@ test('Sarti Spritz: Portionsrechner, Checkliste und alle Schritte', async () => 
   await next(page);
   await page.waitForTimeout(150);
   assert.equal(await page.textContent('#dLbl'), 'Schaumwein');
+  assert.equal(await page.textContent('#dNum'), 'Mixen · 2/5');
   assert.ok((await page.textContent('.slide[data-i="3"] .step-text')).includes('9 cl Prosecco / Cava'));
 
   for (let i = 0; i < 4; i++) await next(page);
   await page.waitForTimeout(150);
-  assert.equal(await page.textContent('#dNum'), 'Schritt 8/8');
+  assert.equal(await page.textContent('#dNum'), 'Servieren');
   assert.equal(await page.textContent('#nextLbl'), 'Prost – fertig');
   assert.ok((await page.textContent('.slide-serve')).includes('Orangen- oder Grapefruitscheibe'));
   assert.ok(await page.$('.slide-serve [data-target] .art'), 'Zielbild vorhanden');
@@ -137,25 +148,25 @@ test('Wischen vor und zurück, Tastatur, Zurück-Taste schließt', async () => {
   await page.waitForSelector('#dViewport');
   const { width } = await (await page.$('#dViewport')).boundingBox();
   const swipe = async (from, to) => {
-    await page.mouse.move(from, 420);
+    await page.mouse.move(from, 240);
     await page.mouse.down();
-    for (let x = from; from > to ? x > to : x < to; x += from > to ? -25 : 25) await page.mouse.move(x, 422);
+    for (let x = from; from > to ? x > to : x < to; x += from > to ? -25 : 25) await page.mouse.move(x, 242);
     await page.mouse.up();
     await page.waitForTimeout(600);
   };
   await swipe(width * 0.85, width * 0.15);
-  assert.equal(await page.textContent('#dNum'), 'Schritt 2/9');
+  assert.equal(await page.textContent('#dNum'), 'Vorbereiten · 2/2');
   await swipe(width * 0.85, width * 0.15);
-  assert.equal(await page.textContent('#dNum'), 'Schritt 3/9');
+  assert.equal(await page.textContent('#dNum'), 'Mixen · 1/6');
   await swipe(width * 0.15, width * 0.85);
-  assert.equal(await page.textContent('#dNum'), 'Schritt 2/9');
+  assert.equal(await page.textContent('#dNum'), 'Vorbereiten · 2/2');
   // Kurzer vertikaler Zug wechselt nicht
   await page.mouse.move(200, 300); await page.mouse.down(); await page.mouse.move(205, 420, { steps: 6 }); await page.mouse.up();
   await page.waitForTimeout(300);
-  assert.equal(await page.textContent('#dNum'), 'Schritt 2/9');
+  assert.equal(await page.textContent('#dNum'), 'Vorbereiten · 2/2');
   await page.keyboard.press('ArrowRight');
   await page.waitForTimeout(100);
-  assert.equal(await page.textContent('#dNum'), 'Schritt 3/9');
+  assert.equal(await page.textContent('#dNum'), 'Mixen · 1/6');
   await page.goBack();
   await page.waitForSelector('#detail', { state: 'hidden' });
   await ctx.close();
@@ -249,8 +260,11 @@ test('Offline: nach dem ersten Besuch läuft die App ohne Netz', async () => {
 
 test('iPad: mehrspaltiges Raster, kein horizontales Scrollen', async () => {
   const { ctx, page } = await open({ viewport: { width: 1180, height: 820 }, hasTouch: true });
-  const tops = await page.$$eval('.card', (c) => c.slice(0, 3).map((x) => Math.round(x.offsetTop)));
-  assert.equal(new Set(tops).size, 1, '3 Karten nebeneinander');
+  const tops = await page.$$eval('.card', (c) => c.slice(0, 4).map((x) => Math.round(x.offsetTop)));
+  assert.equal(new Set(tops).size, 1, '4 Karten nebeneinander (kompakt)');
+  await setting(page, '[data-view="detail"]');
+  const tops3 = await page.$$eval('.card', (c) => c.slice(0, 3).map((x) => Math.round(x.offsetTop)));
+  assert.equal(new Set(tops3).size, 1, '3 Karten nebeneinander (ausführlich)');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await ctx.close();
 });
@@ -258,10 +272,31 @@ test('iPad: mehrspaltiges Raster, kein horizontales Scrollen', async () => {
 test('Handy: kein horizontales Scrollen, Buttons groß genug', async () => {
   const { ctx, page } = await open();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  // Kompakt: 2 Spalten, mindestens 4 Drinks auf dem ersten Bildschirm
+  const tops = await page.$$eval('.card', (c) => c.slice(0, 2).map((x) => Math.round(x.offsetTop)));
+  assert.equal(new Set(tops).size, 1, '2 Karten nebeneinander');
+  const seen = await page.$$eval('.card', (c) => c.filter((x) => x.getBoundingClientRect().top < innerHeight).length);
+  assert.ok(seen >= 4, `nur ${seen} Drinks sichtbar`);
+  // Touch-Ziele mindestens 40 px
+  for (const sel of ['.fav', '.manage-btn', '[data-act="settings"]', '.fchip']) {
+    const box = await (await page.$(sel)).boundingBox();
+    assert.ok(box.height >= 40 && box.width >= 40, `${sel} ${JSON.stringify(box)}`);
+  }
   await openRecipe(page, 'ube-colada');
   await page.waitForSelector('[data-act="next"]');
   const b = await (await page.$('[data-act="next"]')).boundingBox();
   assert.ok(b.height >= 64 && b.width >= 200, JSON.stringify(b));
+  // Zutaten-Screen: Checkliste beginnt auf dem ersten Bildschirm, nichts liegt unter der Button-Leiste verdeckt
+  const first = await (await page.$('[data-check="0"]')).boundingBox();
+  assert.ok(first.y < 844, `Checkliste beginnt bei ${first.y}`);
+  await next(page);
+  await page.waitForTimeout(600);
+  const facts = await page.$$eval('.slide-glass .fact', (f) => f.map((x) => x.getBoundingClientRect().bottom));
+  const slide = await page.$eval('.slide-glass', (el) => { el.scrollTop = el.scrollHeight; return true; });
+  await page.waitForTimeout(100);
+  const bar = await (await page.$('.d-bottom .btn')).boundingBox();
+  const lastFact = await page.$eval('.slide-glass .fact:last-child', (x) => x.getBoundingClientRect().bottom);
+  assert.ok(slide && facts.length === 2 && lastFact <= bar.y, `Letzte Info ${lastFact} vs. Buttons ${bar.y}`);
   await ctx.close();
 });
 
@@ -319,6 +354,13 @@ test('Getränkeauswahl: ausblenden wirkt auf Übersicht, Filter, Suche und Varia
   await page.waitForSelector('#sheet', { state: 'hidden' });
   assert.deepEqual(await ids(), []);
   assert.match(await page.textContent('#empty'), /Alle Getränke sind ausgeblendet/);
+  // „Rückgängig“ holt den vorherigen Stand zurück
+  await page.click('#toastAct');
+  assert.equal((await ids()).length, data.recipes.length - 5);
+  await page.click('.manage-btn');
+  await page.click('[data-sel="none"]');
+  await page.click('[data-sheet="done"]');
+  await page.waitForSelector('#sheet', { state: 'hidden' });
   await page.click('#empty [data-act="manage"]');
   await page.click('[data-sel="all"]');
   await page.click('[data-sheet="done"]');
@@ -331,9 +373,10 @@ test('Getränkeauswahl: ausblenden wirkt auf Übersicht, Filter, Suche und Varia
 
 test('Einheiten: Umschalten auf oz (1 oz = 3 cl) in Übersicht und Mix-Modus, gespeichert', async () => {
   const { ctx, page, errors } = await open();
+  await setting(page, '[data-view="detail"]');
   const amts = (id) => page.$$eval(`.card[data-id="${id}"] .amt`, (a) => a.map((x) => x.textContent));
   assert.deepEqual(await amts('sarti-spritz'), ['6 cl', '9 cl', '1 Schuss']);
-  await page.click('#unitsTop [data-units="oz"]');
+  await setting(page, '#unitsTop [data-units="oz"]');
   assert.deepEqual(await amts('sarti-spritz'), ['2 oz', '3 oz', '1 Schuss']);
   assert.deepEqual(await amts('ube-espresso-martini'), ['1 oz', '⅔ oz', '½ oz', '1 oz']);
   assert.equal((await amts('mojito'))[0], '1⅔ oz');
@@ -351,6 +394,9 @@ test('Einheiten: Umschalten auf oz (1 oz = 3 cl) in Übersicht und Mix-Modus, ge
   await page.click('.p-units [data-units="cl"]');
   assert.ok((await page.textContent('[data-checklist]')).includes('6 cl'));
   assert.ok((await page.textContent('.slide[data-i="3"] .step-text')).includes('9 cl'));
+  await page.click('[data-act="close"]');
+  await page.waitForSelector('#detail', { state: 'hidden' });
+  await page.click('[data-act="settings"]');
   assert.equal(await page.getAttribute('#unitsTop [data-units="cl"]', 'aria-pressed'), 'true');
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -386,18 +432,21 @@ test('Mixxer: Schlüssel einrichten, Rezept per Chat anlegen, hinzufügen, öffn
     { content: [{ type: 'text', text: 'Prost!' }], stop_reason: 'end_turn' },
   ]);
 
+  // Erst zeigt Mixxer, was er kann – nach dem Schlüssel fragt er beim ersten Senden
   await page.click('#mixxerFab');
+  await page.waitForSelector('[data-suggest="Negroni"]');
+  assert.equal(await page.$('#mxKey'), null);
+  await page.fill('#mxText', 'Mach mir einen Negroni');
+  await page.keyboard.press('Enter');
   await page.waitForSelector('#mxKey');
+  assert.match(await page.textContent('.mx-info'), /Negroni/);
   await page.fill('#mxKey', 'sk-ant-falsch');
-  await page.click('[data-mx="save-key"]');
-  await page.click('[data-suggest="Negroni"]');
+  await page.click('[data-mx="save-key"]'); // schickt die wartende Nachricht → 401
   await page.waitForSelector('.mx-warn');
   assert.match(await page.textContent('.mx-warn'), /nicht akzeptiert/);
 
   await page.fill('#mxKey', 'sk-ant-test');
-  await page.click('[data-mx="save-key"]');
-  await page.fill('#mxText', 'Mach mir einen Negroni');
-  await page.keyboard.press('Enter');
+  await page.click('[data-mx="save-key"]'); // wartende Nachricht wird erneut geschickt
   await page.waitForSelector('.mx-recipe');
 
   // Anfrage an Claude
@@ -436,11 +485,14 @@ test('Mixxer: Schlüssel einrichten, Rezept per Chat anlegen, hinzufügen, öffn
   await page.click('[data-act="close"]');
   await page.waitForSelector('#detail', { state: 'hidden' });
 
-  // Bleibt gespeichert, lässt sich löschen
+  // Bleibt gespeichert, lässt sich löschen – mit „Rückgängig“
   await page.reload();
   await page.waitForSelector('.card[data-id="negroni"]');
-  page.on('dialog', (d) => d.accept());
   await page.click('.manage-btn');
+  await page.click('[data-delete="negroni"]');
+  await page.waitForFunction(() => !document.querySelector('.card[data-id="negroni"]'));
+  await page.click('#toastAct');
+  await page.waitForSelector('.card[data-id="negroni"]', { state: 'attached' });
   await page.click('[data-delete="negroni"]');
   await page.waitForFunction(() => !document.querySelector('.card[data-id="negroni"]'));
   await page.click('[data-sheet="done"]');
@@ -448,5 +500,67 @@ test('Mixxer: Schlüssel einrichten, Rezept per Chat anlegen, hinzufügen, öffn
   await page.waitForSelector('.card');
   assert.equal(await page.$('.card[data-id="negroni"]'), null);
   assert.deepEqual(errors.filter((e) => !/401|Failed to load resource/.test(e)), []);
+  await ctx.close();
+});
+
+test('Favoriten, zuletzt gemixt, Filter zurücksetzen', async () => {
+  const { ctx, page, errors } = await open();
+  const ids = () => page.$$eval('.card', (c) => c.map((x) => x.dataset.id));
+  assert.equal(await page.$('[data-filter="fav"]'), null);
+  await page.click('.card[data-id="mojito"] .fav');
+  assert.equal(await page.getAttribute('.card[data-id="mojito"] .fav', 'aria-pressed'), 'true');
+  await page.click('[data-filter="fav"]');
+  await page.waitForTimeout(400);
+  assert.deepEqual(await ids(), ['mojito']);
+  assert.equal(await page.textContent('#resultCount'), '1 Drink');
+  await page.click('#resetBtn');
+  assert.equal((await ids()).length, data.recipes.length);
+  assert.equal(await page.isHidden('#resetBtn'), true);
+
+  await openRecipe(page, 'white-russian');
+  await page.click('[data-act="close"]');
+  await page.waitForSelector('#detail', { state: 'hidden' });
+  await openRecipe(page, 'gin-tonic');
+  await page.click('[data-act="close"]');
+  await page.waitForSelector('#detail', { state: 'hidden' });
+  await page.click('[data-filter="recent"]');
+  await page.waitForTimeout(400);
+  assert.deepEqual(await ids(), ['gin-tonic', 'white-russian']);
+  await page.reload();
+  await page.waitForSelector('[data-filter="fav"]');
+  assert.equal(await page.getAttribute('.card[data-id="mojito"] .fav', 'aria-pressed'), 'true');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Meine Bar: fehlende Zutaten markieren Drinks, „Jetzt mixbar“ filtert', async () => {
+  const { ctx, page, errors } = await open();
+  const ids = () => page.$$eval('.card', (c) => c.map((x) => x.dataset.id));
+  await page.click('.manage-btn');
+  await page.click('[data-bartab="ings"]');
+  await page.click('[data-ing="sahne"]');
+  assert.equal(await page.getAttribute('[data-ing="sahne"]', 'aria-checked'), 'false');
+  await page.click('[data-sheet="done"]');
+  await page.waitForSelector('#sheet', { state: 'hidden' });
+  assert.match(await page.textContent('.card[data-id="white-russian"] .miss'), /Fehlt: Sahne/);
+  await page.click('[data-filter="can"]');
+  await page.waitForTimeout(400);
+  const list = await ids();
+  assert.ok(!list.includes('white-russian') && !list.includes('ube-white-russian') && list.includes('mojito'), list.join());
+  await openRecipe(page, 'mojito');
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate(() => { delete Navigator.prototype.share; });
+  await page.click('[data-act="shop"]');
+  await page.waitForSelector('#toast.show');
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /Einkaufsliste – Mojito für 1 Drink[\s\S]*Weißer Rum/);
+  // Zutaten während der Schritte nachsehen
+  await next(page); await next(page);
+  await page.click('[data-act="ings"]');
+  await page.waitForSelector('#sheet.open');
+  assert.match(await page.textContent('.ing-sheet'), /Weißer Rum/);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#sheet', { state: 'hidden' });
+  assert.equal(await page.isVisible('#detail'), true, 'Escape schließt nur das Sheet');
+  assert.deepEqual(errors, []);
   await ctx.close();
 });

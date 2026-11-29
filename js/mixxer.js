@@ -1,12 +1,11 @@
 // Mixxer – Chat-Barkeeper, der per Claude neue Rezepte für die MixBar anlegt.
 // Läuft komplett im Browser: Der API-Schlüssel bleibt auf dem Gerät, Anfragen gehen direkt an Anthropic.
 
+import { GLASSES, GARNISH, INSIDE, TEXTURES, ICE, normArt } from './art-spec.js';
+
 export const OZ_CL = 3; // Bar-Faustregel: 1 oz ≈ 3 cl, ½ oz ≈ 1,5 cl
 
 const MODEL = 'claude-opus-5-5';
-const GLASSES = ['wine', 'copa', 'highball', 'tumbler', 'coupe', 'martini', 'hurricane'];
-const GARNISH = ['citrus', 'cucumber', 'mint', 'passion', 'beans', 'pineapple', 'none'];
-const ICE = ['cubes', 'crushed', 'none'];
 const HEX = /^#[0-9a-f]{6}$/i;
 
 const str = (t) => ({ type: 'string', description: t });
@@ -44,15 +43,16 @@ export const RECIPE_TOOL = {
       art: {
         type: 'object',
         additionalProperties: false,
-        required: ['garnish', 'ice', 'fill', 'foam', 'layer', 'bubbles'],
-        description: 'Angaben für die gezeichnete Illustration',
+        required: ['garnish', 'inside', 'texture', 'ice', 'fill', 'foam', 'layer'],
+        description: 'Angaben für die gezeichnete Illustration – sie soll genau zeigen, was im und am Glas ist',
         properties: {
-          garnish: { type: 'string', enum: GARNISH },
+          garnish: { type: 'array', items: { type: 'string', enum: GARNISH }, description: 'Alle sichtbaren Garnituren am/auf dem Glas, passend zu den Garnitur-Zutaten (z. B. ["mint", "lime-wheel", "straw"]); leer, wenn keine' },
+          inside: { type: 'array', items: { type: 'string', enum: INSIDE }, description: 'Was man im Glas sieht (z. B. gemuddelte Limette, Minzblätter, Maracujakerne); sonst leer' },
+          texture: { type: 'string', enum: TEXTURES, description: 'clear = klar, sparkling = mit Kohlensäure, creamy = cremig/undurchsichtig (Sahne, Kokos, geblendet), foam = Schaumkrone (Eiweiß, Espresso), layered = oben schwimmende Schicht' },
           ice: { type: 'string', enum: ICE },
           fill: { type: 'number', description: 'Füllhöhe 0.3–0.95' },
-          foam: nul('string', 'Schaumfarbe #RRGGBB (z. B. Sour mit Eiweiß) oder null'),
-          layer: nul('string', 'Farbe einer oben schwimmenden Schicht (z. B. Sahne) oder null'),
-          bubbles: { type: 'boolean', description: 'Kohlensäure sichtbar?' },
+          foam: nul('string', 'Schaumfarbe #RRGGBB bei texture=foam, sonst null'),
+          layer: nul('string', 'Farbe der oben schwimmenden Schicht bei texture=layered (z. B. Sahne), sonst null'),
         },
       },
       ingredients: {
@@ -115,6 +115,7 @@ Regeln für Rezepte:
 - Schritte: ein Handgriff pro Schritt, kurz und klar, im Imperativ. Zutaten im Text mit {{n}} referenzieren (n = Index in ingredients), dann erscheinen Menge und Name automatisch.
 - Timer (Sekunden) bei Shaken (meist 12–15) und Rühren (meist 20–30).
 - Ein Schritt zum Glas (Vorkühlen, Eis) ist nicht nötig – das zeigt die App separat. Die Garnitur gehört nicht in die Schritte, sondern in garnish.
+- Illustration (art): garnish listet jede sichtbare Garnitur (z. B. Minzzweig + Limettenrad + Strohhalm), inside zeigt, was im Glas schwimmt (gemuddelte Limette, Minzblätter …), texture beschreibt die Optik (cremig, Schaum, Kohlensäure, Schicht). Das Bild soll zu den Zutaten passen.
 - variationOf nur setzen, wenn es klar eine Variation eines vorhandenen Rezepts ist.
 - Deutsch, Du-Form.
 
@@ -192,14 +193,18 @@ export function normalizeRecipe(input, { existingIds = [], collections = [] } = 
     imageCredit: null,
     color,
     accent: hexOr(i.accent, '#F2C98C'),
-    art: {
-      garnish: GARNISH.includes(art.garnish) ? art.garnish : 'none',
-      ice: ICE.includes(art.ice) ? art.ice : 'cubes',
-      fill: Math.min(0.95, Math.max(0.3, num(art.fill) ?? 0.7)),
-      ...(HEX.test(art.foam || '') ? { foam: art.foam } : {}),
-      ...(HEX.test(art.layer || '') ? { layer: art.layer } : {}),
-      ...(art.bubbles === true ? { bubbles: true } : {}),
-    },
+    art: (() => {
+      const a = normArt({ ...art, foam: HEX.test(art.foam || '') ? art.foam : null, layer: HEX.test(art.layer || '') ? art.layer : null });
+      return {
+        garnish: a.garnish,
+        inside: a.inside,
+        texture: a.texture,
+        ice: ICE.includes(art.ice) ? art.ice : 'cubes',
+        fill: Math.min(0.95, Math.max(0.3, num(art.fill) ?? 0.7)),
+        ...(a.foam ? { foam: a.foam } : {}),
+        ...(a.layer ? { layer: a.layer } : {}),
+      };
+    })(),
     glass: {
       type: GLASSES.includes(g.type) ? g.type : 'tumbler',
       name: text(g.name, 40) || 'Tumbler',
@@ -259,6 +264,8 @@ export function initMixxer(app) {
   let pending = []; // offene tool_results: { id, text: () => string, isError }
   let busy = false;
   let client = null;
+  let waiting = ''; // Nachricht, die auf einen API-Schlüssel wartet
+  let lastMsg = '';
 
   root.innerHTML = `
     <div class="mx-panel" role="dialog" aria-modal="true" aria-label="Mixxer">
@@ -290,7 +297,8 @@ export function initMixxer(app) {
 
   function greet() {
     body.innerHTML = '';
-    bubble('bot', 'Hi, ich bin <b>Mixxer</b>. Nenn mir einen Drink oder beschreib, worauf du Lust hast – ich lege das Rezept für deine MixBar an.');
+    bubble('bot', 'Hi, ich bin <b>Mixxer</b>. Nenn mir einen Drink oder beschreib, worauf du Lust hast – ich lege das Rezept für deine MixBar an, mit Schritten, Timer und passendem Bild.');
+    if (!store.get('mixxerKey', '')) bubble('bot', 'Beim ersten Mal frage ich nach deinem Claude-API-Schlüssel – danach geht’s direkt los.', 'muted');
     const s = document.createElement('div');
     s.className = 'mx-suggest';
     s.innerHTML = SUGGESTIONS.map((t) => `<button type="button" data-suggest="${app.esc(t)}">${app.esc(t)}</button>`).join('');
@@ -304,7 +312,7 @@ export function initMixxer(app) {
     body.innerHTML = `
       <div class="mx-settings">
         <h3>Claude verbinden</h3>
-        ${reason ? `<p class="mx-warn">${app.esc(reason)}</p>` : ''}
+        ${reason ? `<p class="${waiting && !key ? 'mx-info' : 'mx-warn'}">${app.esc(reason)}</p>` : ''}
         <p>Mixxer nutzt Claude über deinen eigenen API-Schlüssel. Du bekommst ihn in der Claude Console unter <b>Settings → API Keys</b>. Die Nutzung wird über dein Anthropic-Konto abgerechnet.</p>
         <label class="mx-field"><span>API-Schlüssel</span>
           <input id="mxKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" value="${app.esc(key)}">
@@ -317,7 +325,7 @@ export function initMixxer(app) {
         <h3>Deine Mixxer-Rezepte</h3>
         <p>${customCount ? `${customCount} ${customCount === 1 ? 'Rezept' : 'Rezepte'} auf diesem Gerät.` : 'Noch keine eigenen Rezepte.'} Zum Löschen: „Auswahl“ in der Übersicht.</p>
         ${customCount ? '<button type="button" class="btn ghost" data-mx="export">Als JSON kopieren</button><p class="mx-fine">Für <code>data/recipes.json</code> – dann sind sie auf allen Geräten.</p>' : ''}
-        ${key ? '<button type="button" class="link" data-mx="back">Zurück zum Chat</button>' : ''}
+        <button type="button" class="link" data-mx="back">Zurück zum Chat</button>
       </div>`;
     form.hidden = true;
     setTimeout(() => root.querySelector('#mxKey')?.focus(), 50);
@@ -327,8 +335,7 @@ export function initMixxer(app) {
     root.hidden = false;
     document.body.classList.add('mixxer-open');
     requestAnimationFrame(() => root.classList.add('open'));
-    if (!store.get('mixxerKey', '')) showSettings();
-    else if (!body.children.length) greet();
+    if (!body.children.length) greet();
     if (!form.hidden) setTimeout(() => input.focus({ preventScroll: true }), 300);
   }
   function close() {
@@ -448,8 +455,14 @@ export function initMixxer(app) {
   async function send(msg) {
     msg = msg.trim();
     if (!msg || busy) return;
+    if (!store.get('mixxerKey', '')) {
+      waiting = msg;
+      showSettings(`Gleich gibt’s „${msg.length > 40 ? `${msg.slice(0, 40)}…` : msg}“ – vorher brauche ich einmalig deinen Claude-API-Schlüssel.`);
+      return;
+    }
     if (!navigator.onLine) { bubble('bot', 'Du bist offline – Mixxer braucht eine Internetverbindung.', 'muted'); return; }
     busy = true;
+    lastMsg = msg;
     body.querySelector('.mx-suggest')?.remove();
     bubble('me', app.esc(msg).replace(/\n/g, '<br>'));
     input.value = '';
@@ -475,7 +488,7 @@ export function initMixxer(app) {
   function handleError(err) {
     const A = client?.Anthropic;
     console.warn('Mixxer', err);
-    if (A && err instanceof A.AuthenticationError) { client = null; showSettings('Der API-Schlüssel wurde nicht akzeptiert. Bitte prüfen.'); return; }
+    if (A && err instanceof A.AuthenticationError) { client = null; waiting = lastMsg; showSettings('Der API-Schlüssel wurde nicht akzeptiert. Bitte prüfen.'); return; }
     if (A && err instanceof A.PermissionDeniedError) { bubble('bot', 'Dein API-Schlüssel hat keinen Zugriff auf dieses Modell.', 'muted'); return; }
     if (A && err instanceof A.RateLimitError) { bubble('bot', 'Gerade zu viele Anfragen – versuch es in einer Minute noch einmal.', 'muted'); return; }
     if (A && err instanceof A.APIConnectionError) { bubble('bot', 'Keine Verbindung zu Claude. Bist du online?', 'muted'); return; }
@@ -499,7 +512,7 @@ export function initMixxer(app) {
     const a = b.dataset.mx;
     if (a === 'close') close();
     if (a === 'settings') showSettings();
-    if (a === 'back') { greet(); history = []; pending = []; }
+    if (a === 'back') { waiting = ''; greet(); history = []; pending = []; }
     if (a === 'save-key') {
       const v = root.querySelector('#mxKey').value.trim();
       if (!v) { app.toast('Bitte einen Schlüssel eingeben'); return; }
@@ -508,6 +521,7 @@ export function initMixxer(app) {
       history = []; pending = [];
       greet();
       app.toast('Mixxer ist verbunden');
+      if (waiting) { const m = waiting; waiting = ''; send(m); }
     }
     if (a === 'forget-key') { store.del('mixxerKey'); client = null; showSettings(); app.toast('Schlüssel entfernt'); }
     if (a === 'export') {
