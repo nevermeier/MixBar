@@ -328,3 +328,125 @@ test('Getränkeauswahl: ausblenden wirkt auf Übersicht, Filter, Suche und Varia
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('Einheiten: Umschalten auf oz (1 oz = 3 cl) in Übersicht und Mix-Modus, gespeichert', async () => {
+  const { ctx, page, errors } = await open();
+  const amts = (id) => page.$$eval(`.card[data-id="${id}"] .amt`, (a) => a.map((x) => x.textContent));
+  assert.deepEqual(await amts('sarti-spritz'), ['6 cl', '9 cl', '1 Schuss']);
+  await page.click('#unitsTop [data-units="oz"]');
+  assert.deepEqual(await amts('sarti-spritz'), ['2 oz', '3 oz', '1 Schuss']);
+  assert.deepEqual(await amts('ube-espresso-martini'), ['1 oz', '⅔ oz', '½ oz', '1 oz']);
+  assert.equal((await amts('mojito'))[0], '1⅔ oz');
+  assert.equal((await amts('gin-tonic'))[1], '5–6⅔ oz');
+  assert.equal((await amts('mojito'))[4], '1⅓–2 oz');
+
+  await page.reload();
+  await page.waitForSelector('.card');
+  assert.deepEqual((await amts('sarti-spritz')).slice(0, 2), ['2 oz', '3 oz']);
+
+  await openRecipe(page, 'sarti-spritz');
+  assert.match(await page.textContent('.p-units'), /1 oz ≈ 3 cl · ½ oz ≈ 1,5 cl/);
+  assert.ok((await page.textContent('[data-checklist]')).includes('2 oz'));
+  assert.ok((await page.textContent('.slide[data-i="3"] .step-text')).includes('3 oz'));
+  await page.click('.p-units [data-units="cl"]');
+  assert.ok((await page.textContent('[data-checklist]')).includes('6 cl'));
+  assert.ok((await page.textContent('.slide[data-i="3"] .step-text')).includes('9 cl'));
+  assert.equal(await page.getAttribute('#unitsTop [data-units="cl"]', 'aria-pressed'), 'true');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+const { NEGRONI } = await import('./fixtures.mjs');
+
+function mockClaude(page, replies) {
+  const requests = [];
+  page.route('https://api.anthropic.com/**', async (route) => {
+    const req = route.request();
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    requests.push({ headers: await req.allHeaders(), body: req.postDataJSON() });
+    const r = replies.shift();
+    if (r.status) return route.fulfill({ status: r.status, headers: { ...cors, 'content-type': 'application/json', 'x-should-retry': 'false' }, body: JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }) });
+    return route.fulfill({
+      status: 200, headers: { ...cors, 'content-type': 'application/json' },
+      body: JSON.stringify({ id: `msg_${requests.length}`, type: 'message', role: 'assistant', model: 'claude-opus-5-5', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 }, ...r }),
+    });
+  });
+  return requests;
+}
+const toolUse = (id, input) => ({ type: 'tool_use', id, name: 'add_recipe', input });
+
+test('Mixxer: Schlüssel einrichten, Rezept per Chat anlegen, hinzufügen, öffnen und löschen', async () => {
+  const { ctx, page, errors } = await open();
+  const requests = mockClaude(page, [
+    { status: 401 },
+    // 1. Versuch mit ungültigem Platzhalter → Mixxer schickt Fehler zurück, Claude korrigiert
+    { content: [{ type: 'text', text: 'Gern – ein **Negroni**.' }, toolUse('toolu_1', { ...NEGRONI, steps: [{ title: 'x', text: '{{7}} rein', timer: null }] })], stop_reason: 'tool_use' },
+    { content: [toolUse('toolu_2', NEGRONI)], stop_reason: 'tool_use' },
+    { content: [{ type: 'text', text: 'Prost!' }], stop_reason: 'end_turn' },
+  ]);
+
+  await page.click('#mixxerFab');
+  await page.waitForSelector('#mxKey');
+  await page.fill('#mxKey', 'sk-ant-falsch');
+  await page.click('[data-mx="save-key"]');
+  await page.click('[data-suggest="Negroni"]');
+  await page.waitForSelector('.mx-warn');
+  assert.match(await page.textContent('.mx-warn'), /nicht akzeptiert/);
+
+  await page.fill('#mxKey', 'sk-ant-test');
+  await page.click('[data-mx="save-key"]');
+  await page.fill('#mxText', 'Mach mir einen Negroni');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.mx-recipe');
+
+  // Anfrage an Claude
+  const first = requests[1];
+  assert.equal(first.headers.authorization, 'Bearer sk-ant-test');
+  assert.equal(first.headers['anthropic-dangerous-direct-browser-access'], 'true');
+  assert.equal(first.body.model, 'claude-opus-5-5');
+  assert.equal(first.body.fallbacks, 'default');
+  assert.equal(first.body.tools[0].name, 'add_recipe');
+  assert.match(first.body.system, /sarti-spritz: Sarti Spritz/);
+  assert.equal(first.body.messages.at(-1).content.at(-1).text, 'Mach mir einen Negroni');
+  // Korrekturrunde: Fehler-Ergebnis für toolu_1
+  const retry = requests[2].body.messages.at(-1).content[0];
+  assert.deepEqual([retry.type, retry.tool_use_id, retry.is_error], ['tool_result', 'toolu_1', true]);
+
+  // Vorschau: oz wurde in cl umgerechnet
+  assert.match(await page.textContent('.mx-recipe'), /3 cl\s*Gin/);
+  assert.equal(await page.innerHTML('.mx-msg.bot >> nth=1'), 'Gern – ein <b>Negroni</b>.');
+  await page.click('.mx-add');
+  assert.match(await page.textContent('.mx-add'), /Hinzugefügt/);
+  assert.ok(await page.$('.card[data-id="negroni"] .badge'), 'Karte mit Mixxer-Badge');
+
+  // Folgenachricht enthält das Ergebnis des Werkzeugs
+  await page.fill('#mxText', 'Danke!');
+  await page.click('.mx-send');
+  await page.waitForSelector('.mx-msg.bot >> text=Prost!');
+  const follow = requests[3].body.messages.at(-1).content;
+  assert.equal(follow[0].tool_use_id, 'toolu_2');
+  assert.match(follow[0].content, /hinzugefügt \(id: negroni\)/);
+
+  // Öffnen aus der Vorschau → Mix-Modus
+  await page.click('.mx-add');
+  await page.waitForSelector('#detail[data-ready]');
+  assert.equal(await page.textContent('.d-name'), 'Negroni');
+  assert.ok((await page.textContent('#track')).includes('3 cl Gin'));
+  await page.click('[data-act="close"]');
+  await page.waitForSelector('#detail', { state: 'hidden' });
+
+  // Bleibt gespeichert, lässt sich löschen
+  await page.reload();
+  await page.waitForSelector('.card[data-id="negroni"]');
+  page.on('dialog', (d) => d.accept());
+  await page.click('.manage-btn');
+  await page.click('[data-delete="negroni"]');
+  await page.waitForFunction(() => !document.querySelector('.card[data-id="negroni"]'));
+  await page.click('[data-sheet="done"]');
+  await page.reload();
+  await page.waitForSelector('.card');
+  assert.equal(await page.$('.card[data-id="negroni"]'), null);
+  assert.deepEqual(errors.filter((e) => !/401|Failed to load resource/.test(e)), []);
+  await ctx.close();
+});

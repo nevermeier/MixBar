@@ -1,5 +1,6 @@
 import { drinkArt, glassIcon } from './art.js';
 import { loadAllPhotos, savePhoto, deletePhoto, resizeImage } from './photos.js';
+import { initMixxer, OZ_CL } from './mixxer.js';
 
 /* ───────────────────────── Helpers ───────────────────────── */
 
@@ -33,6 +34,7 @@ const ICON = {
   check: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
   bottle: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h4v4l2 3v13H8V9l2-3Z"/></svg>',
   bulb: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6m-5 3h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3Z"/></svg>',
+  trash: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   play: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7Z"/></svg>',
 };
 
@@ -46,7 +48,20 @@ function fmtCount(v) {
   const f = FRACS.find(([k]) => Math.abs(frac - k) < 0.02);
   return f ? `${whole || ''}${f[1]}` : nf(v);
 }
+// cl → oz (1 oz ≈ 3 cl): auf das nächste Viertel bzw. Drittel runden, wie an der Bar üblich
+function toOz(cl) {
+  const oz = cl / OZ_CL;
+  const q = Math.round(oz * 4) / 4;
+  const t = Math.round(oz * 3) / 3;
+  const v = Math.max(0.25, Math.abs(q - oz) <= Math.abs(t - oz) ? q : t);
+  return { v, approx: Math.abs(v - oz) > 0.01 };
+}
 function amountText(ing, n = 1) {
+  if (ing.unit === 'cl' && state.units === 'oz') {
+    const a = toOz(ing.amount * n);
+    const b = ing.amountMax ? toOz(ing.amountMax * n) : null;
+    return `${a.approx || b?.approx ? '≈ ' : ''}${fmtCount(a.v)}${b ? `–${fmtCount(b.v)}` : ''} oz`;
+  }
   const fmt = ing.unit ? (v) => nf(v) : fmtCount;
   let s = fmt(ing.amount * n);
   if (ing.amountMax) s += `–${fmt(ing.amountMax * n)}`;
@@ -92,6 +107,7 @@ const state = {
   checked: new Map(),
   pushed: false,
   hidden: new Set(store.get('hidden', [])), // ausgeblendete Getränke (pro Gerät)
+  units: store.get('units', 'cl') === 'oz' ? 'oz' : 'cl',
 };
 const byId = (id) => state.recipes.find((r) => r.id === id);
 const isVisible = (r) => !state.hidden.has(r.id);
@@ -151,7 +167,7 @@ function cardHTML(r, i) {
       aria-label="${esc(r.name)} – Mix-Modus starten" style="--drink:${r.color};--accent:${r.accent};--i:${i}">
     <div class="media" data-media="${r.id}">${mediaHTML(r)}</div>
     <div class="card-body">
-      <p class="eyebrow">${base ? `Variation von ${esc(base.name)}` : esc(r.category)}</p>
+      <p class="eyebrow">${base ? `Variation von ${esc(base.name)}` : esc(r.category)}${r.custom ? '<span class="badge">Mixxer</span>' : ''}</p>
       <h2 class="name">${esc(r.name)}</h2>
       ${metaChips(r)}
       <ul class="ings">
@@ -194,11 +210,11 @@ function renderGrid() {
 function selectionRowHTML(r) {
   const on = isVisible(r);
   const base = r.variationOf && byId(r.variationOf);
-  return `<li><button class="sel-row${base ? ' is-var' : ''}" data-toggle="${r.id}" role="switch" aria-checked="${on}" style="--drink:${r.color};--accent:${r.accent}">
+  return `<li class="sel-item${base ? ' is-var' : ''}"><button class="sel-row" data-toggle="${r.id}" role="switch" aria-checked="${on}" style="--drink:${r.color};--accent:${r.accent}">
     <span class="sel-dot" aria-hidden="true"></span>
-    <span class="sel-name">${esc(r.name)}<small>${base ? `Variation von ${esc(base.name)}` : esc(r.category)}</small></span>
+    <span class="sel-name">${esc(r.name)}<small>${base ? `Variation von ${esc(base.name)}` : esc(r.category)}${r.custom ? ' · von Mixxer' : ''}</small></span>
     <span class="switch" aria-hidden="true"></span>
-  </button></li>`;
+  </button>${r.custom ? `<button class="sel-del" data-delete="${r.id}" aria-label="${esc(r.name)} löschen">${ICON.trash}</button>` : ''}</li>`;
 }
 function selectionCount() {
   const v = visibleRecipes().length;
@@ -212,6 +228,63 @@ function openManage() {
     <ul class="sel-list">${orderedRecipes().map(selectionRowHTML).join('')}</ul>
     <button class="sheet-btn" data-sheet="done">Fertig</button>`);
 }
+/* ── Eigene Rezepte (von Mixxer) ── */
+function saveCustom() {
+  store.set('customRecipes', state.recipes.filter((r) => r.custom));
+}
+function addCustomRecipe(recipe, replaceId) {
+  if (replaceId && byId(replaceId)?.custom) {
+    const idx = state.recipes.findIndex((r) => r.id === replaceId);
+    recipe = { ...recipe, id: replaceId };
+    state.recipes[idx] = recipe;
+  } else {
+    state.recipes.push(recipe);
+  }
+  state.hidden.delete(recipe.id);
+  store.set('hidden', [...state.hidden]);
+  saveCustom();
+  renderChips();
+  renderGrid();
+  return recipe;
+}
+async function deleteCustomRecipe(id) {
+  const r = byId(id);
+  if (!r?.custom || !confirm(`„${r.name}“ endgültig löschen?`)) return;
+  state.recipes = state.recipes.filter((x) => x.id !== id);
+  state.hidden.delete(id);
+  store.set('hidden', [...state.hidden]);
+  saveCustom();
+  if (state.photos.has(id)) { await deletePhoto(id).catch(() => {}); URL.revokeObjectURL(state.photos.get(id)); state.photos.delete(id); }
+  $('.sel-list').innerHTML = orderedRecipes().map(selectionRowHTML).join('');
+  $('#selCount').textContent = selectionCount();
+  renderChips();
+  renderGrid();
+  toast(`${r.name} gelöscht`);
+}
+
+/* ── Einheiten cl / oz ── */
+function unitsToggleHTML() {
+  return `<div class="units" role="group" aria-label="Einheit">${['cl', 'oz'].map((u) =>
+    `<button data-units="${u}" aria-pressed="${state.units === u}"${state.units === u ? ' class="on"' : ''}>${u}</button>`).join('')}</div>`;
+}
+function setUnits(u) {
+  if (u === state.units) return;
+  state.units = u;
+  store.set('units', u);
+  haptic(6);
+  $$('.units button').forEach((b) => { const on = b.dataset.units === u; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  renderGrid();
+  const r = state.current;
+  if (r) {
+    const d = $('#detail');
+    $('[data-checklist]', d).innerHTML = checklistHTML(r);
+    $$('.slide-step', d).forEach((el) => {
+      const s = state.slides[+el.dataset.i];
+      $('.step-text', el).innerHTML = stepText(r, s.step.text);
+    });
+  }
+}
+
 function setHidden(ids, hide) {
   ids.forEach((id) => (hide ? state.hidden.add(id) : state.hidden.delete(id)));
   store.set('hidden', [...state.hidden]);
@@ -276,6 +349,7 @@ function portionsHTML() {
     </div>
     <input class="p-range no-swipe" type="range" min="1" max="30" step="1" value="${n}" aria-label="Anzahl Drinks" style="--p:${((n - 1) / 29) * 100}%">
     <div class="p-scale" aria-hidden="true"><span>1</span><span>10</span><span>20</span><span>30</span></div>
+    <div class="p-units"><span>Einheit</span>${unitsToggleHTML()}<small>1 oz ≈ 3 cl · ½ oz ≈ 1,5 cl</small></div>
   </div>`;
 }
 
@@ -797,6 +871,8 @@ function bindEvents() {
   });
   $('#sheetBackdrop').addEventListener('click', closeSheet);
   $('#sheet').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-delete]');
+    if (del) { deleteCustomRecipe(del.dataset.delete); return; }
     const t = e.target.closest('[data-toggle]');
     if (t) { haptic(6); setHidden([t.dataset.toggle], !state.hidden.has(t.dataset.toggle)); return; }
     const sel = e.target.closest('[data-sel]');
@@ -811,6 +887,8 @@ function bindEvents() {
 
   // Getränkeauswahl öffnen (Kopfzeile, Hinweis unter dem Raster, Leer-Zustand)
   document.addEventListener('click', (e) => {
+    const u = e.target.closest('[data-units]');
+    if (u) { setUnits(u.dataset.units); return; }
     if (e.target.closest('[data-act="manage"]') && !e.target.closest('#detail')) openManage();
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
@@ -830,9 +908,19 @@ async function init() {
     fetch('data/recipes.json').then((r) => r.json()),
     loadAllPhotos(),
   ]);
-  state.recipes = data.recipes;
+  const builtin = new Set(data.recipes.map((r) => r.id));
+  const custom = store.get('customRecipes', []).filter((r) => r && r.id && !builtin.has(r.id)).map((r) => ({ ...r, custom: true }));
+  state.recipes = [...data.recipes, ...custom];
   state.collections = data.collections || [];
   state.photos = photos;
+  $('#unitsTop').innerHTML = unitsToggleHTML();
+  initMixxer({
+    recipes: () => state.recipes,
+    collections: () => state.collections.map((c) => c.id),
+    add: addCustomRecipe,
+    open: (id) => openDetail(id),
+    esc, toast, haptic, drinkArt, amountText,
+  });
   renderChips();
   renderGrid();
   const id = location.hash.slice(1);

@@ -1,5 +1,5 @@
 // MixBar Service Worker – App-Shell offline, Rezepte & Bilder mit Cache.
-const VERSION = 'mixbar-v3';
+const VERSION = 'mixbar-v4';
 const SHELL = [
   './',
   'index.html',
@@ -7,6 +7,7 @@ const SHELL = [
   'js/app.js',
   'js/art.js',
   'js/photos.js',
+  'js/mixxer.js',
   'data/recipes.json',
   'manifest.webmanifest',
   'icons/icon.svg',

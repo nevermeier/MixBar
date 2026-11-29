@@ -27,10 +27,13 @@
           <h1>MixBar</h1>
           <p class="brand-sub" id="brandSub">Heute Abend gemixt</p>
         </div>
+        <div class="top-actions">
+        <div id="unitsTop"></div>
         <button class="manage-btn" data-act="manage" aria-label="Getränkeauswahl bearbeiten">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10m4 0h2M4 17h4m4 0h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
           <span>Auswahl</span><b id="manageCount"></b>
         </button>
+        </div>
       </div>
       <label class="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -44,6 +47,12 @@
     <p class="hidden-note" id="hiddenNote" hidden></p>
     <footer class="foot">Rezepte liegen in <code>data/recipes.json</code> · eigene Fotos bleiben auf diesem Gerät</footer>
   </div>
+
+  <button class="mixxer-fab" id="mixxerFab" aria-label="Mixxer – neue Drinks per Chat anlegen">
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z"/></svg>
+    <span>Mixxer</span>
+  </button>
+  <div class="mixxer" id="mixxer" hidden></div>
 
   <div class="detail" id="detail" hidden role="dialog" aria-modal="true" aria-label="Mix-Modus"></div>
 

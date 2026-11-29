@@ -1,0 +1,526 @@
+// Mixxer – Chat-Barkeeper, der per Claude neue Rezepte für die MixBar anlegt.
+// Läuft komplett im Browser: Der API-Schlüssel bleibt auf dem Gerät, Anfragen gehen direkt an Anthropic.
+
+export const OZ_CL = 3; // Bar-Faustregel: 1 oz ≈ 3 cl, ½ oz ≈ 1,5 cl
+
+const MODEL = 'claude-opus-5-5';
+const GLASSES = ['wine', 'copa', 'highball', 'tumbler', 'coupe', 'martini', 'hurricane'];
+const GARNISH = ['citrus', 'cucumber', 'mint', 'passion', 'beans', 'pineapple', 'none'];
+const ICE = ['cubes', 'crushed', 'none'];
+const HEX = /^#[0-9a-f]{6}$/i;
+
+const str = (t) => ({ type: 'string', description: t });
+const nul = (type, t) => ({ type: [type, 'null'], description: t });
+
+export const RECIPE_TOOL = {
+  name: 'add_recipe',
+  description:
+    'Zeigt ein vollständiges Cocktail-Rezept als Vorschau, das der Nutzer mit einem Tipp zur MixBar hinzufügen kann. ' +
+    'Für jedes neue oder geänderte Rezept aufrufen – Rezepte nie nur als Fließtext schreiben.',
+  strict: true,
+  input_schema: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['name', 'category', 'variationOf', 'color', 'accent', 'glass', 'ice', 'method', 'art', 'ingredients', 'steps', 'garnish', 'tips'],
+    properties: {
+      name: str('Name des Drinks'),
+      category: str('Kategorie, möglichst eine vorhandene (z. B. Spritz, Highball, Short Drink, Tropical, Creamy, Sour, Alkoholfrei)'),
+      variationOf: nul('string', 'id eines vorhandenen Basis-Rezepts, wenn es eine Variation davon ist, sonst null'),
+      color: str('Farbe des fertigen Drinks als #RRGGBB'),
+      accent: str('Helle, auf dunklem Grund gut lesbare Akzentfarbe passend zum Drink als #RRGGBB'),
+      glass: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['type', 'name', 'chill', 'chillNote'],
+        properties: {
+          type: { type: 'string', enum: GLASSES },
+          name: str('Glasname auf Deutsch, z. B. "Tumbler"'),
+          chill: { type: 'boolean', description: 'Glas vorkühlen?' },
+          chillNote: str('Kurzer Hinweis zum Vorkühlen (oder warum nicht nötig)'),
+        },
+      },
+      ice: str('Eis im Glas, kurz, z. B. "Großer Eiswürfel", "Crushed Ice", "Eis nur im Shaker"'),
+      method: str('Kurz-Methode, z. B. "Shaken", "Gerührt", "Gebaut im Glas"'),
+      art: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['garnish', 'ice', 'fill', 'foam', 'layer', 'bubbles'],
+        description: 'Angaben für die gezeichnete Illustration',
+        properties: {
+          garnish: { type: 'string', enum: GARNISH },
+          ice: { type: 'string', enum: ICE },
+          fill: { type: 'number', description: 'Füllhöhe 0.3–0.95' },
+          foam: nul('string', 'Schaumfarbe #RRGGBB (z. B. Sour mit Eiweiß) oder null'),
+          layer: nul('string', 'Farbe einer oben schwimmenden Schicht (z. B. Sahne) oder null'),
+          bubbles: { type: 'boolean', description: 'Kohlensäure sichtbar?' },
+        },
+      },
+      ingredients: {
+        type: 'array',
+        description: 'Zutaten in Reihenfolge; Garnitur-Zutaten mit garnish=true ans Ende',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['name', 'amount', 'amountMax', 'unit', 'note', 'optional', 'garnish', 'bottleSizeCl'],
+          properties: {
+            name: str('Zutat'),
+            amount: { type: 'number', description: 'Menge für einen Drink' },
+            amountMax: nul('number', 'Obergrenze bei Spannen (z. B. 15–20), sonst null'),
+            unit: str('"cl" für Flüssigkeiten (oz umrechnen: 1 oz = 3 cl), "Schuss", "Dash", "BL" (Barlöffel) oder "" für Stückzahlen'),
+            note: nul('string', 'kurzer Zusatz, z. B. "frisch gepresst", sonst null'),
+            optional: { type: 'boolean' },
+            garnish: { type: 'boolean', description: 'true, wenn nur zur Garnitur' },
+            bottleSizeCl: nul('number', 'Übliche Flaschengröße in cl für den Einkaufsrechner (70, 75, 100 …), sonst null'),
+          },
+        },
+      },
+      steps: {
+        type: 'array',
+        description: 'Ein Handgriff pro Schritt. {{n}} setzt Zutat n (0-basiert) mit Menge ein.',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['title', 'text', 'timer'],
+          properties: {
+            title: str('1–2 Wörter'),
+            text: str('Anweisung, z. B. "{{0}} und {{1}} in den Shaker geben."'),
+            timer: nul('integer', 'Sekunden für Shaken/Rühren, sonst null'),
+          },
+        },
+      },
+      garnish: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['text', 'how', 'options'],
+        properties: {
+          text: str('Garnitur kurz, oder "Keine"'),
+          how: str('Wie garnieren'),
+          options: { type: 'array', items: { type: 'string' } },
+        },
+      },
+      tips: { type: 'array', items: { type: 'string' }, description: '1–3 kurze Profi-Tipps' },
+    },
+  },
+};
+
+function systemPrompt(recipes) {
+  const list = recipes.map((r) => `- ${r.id}: ${r.name} (${r.category})`).join('\n');
+  return `Du bist Mixxer, der Barkeeper in der App „MixBar“. Die App zeigt Cocktail-Rezepte und führt beim Mixen Schritt für Schritt durch.
+
+Deine Aufgabe: Wenn der Nutzer einen Drink möchte (per Name oder Beschreibung), legst du ihn mit dem Werkzeug add_recipe an. Der Nutzer sieht dann eine Vorschau und fügt das Rezept per Tipp hinzu. Möchte er Änderungen („weniger süß“, „mit Mezcal“), rufst du add_recipe erneut mit dem vollständigen, geänderten Rezept auf.
+
+Regeln für Rezepte:
+- Klassiker in der etablierten Spezifikation (IBA, wo vorhanden). Bei Eigenkreationen ausgewogene, erprobte Verhältnisse.
+- Flüssige Mengen in cl. Amerikanische Angaben umrechnen: 1 oz = 3 cl, ½ oz = 1,5 cl, ¾ oz = 2,25 cl, 2 oz = 6 cl.
+- Schritte: ein Handgriff pro Schritt, kurz und klar, im Imperativ. Zutaten im Text mit {{n}} referenzieren (n = Index in ingredients), dann erscheinen Menge und Name automatisch.
+- Timer (Sekunden) bei Shaken (meist 12–15) und Rühren (meist 20–30).
+- Ein Schritt zum Glas (Vorkühlen, Eis) ist nicht nötig – das zeigt die App separat. Die Garnitur gehört nicht in die Schritte, sondern in garnish.
+- variationOf nur setzen, wenn es klar eine Variation eines vorhandenen Rezepts ist.
+- Deutsch, Du-Form.
+
+Antworte im Chat knapp (1–2 Sätze) und freundlich. Fragen, die keinen neuen Drink betreffen (Technik, Zutaten, Ersatz), beantwortest du kurz ohne Werkzeug. Rückfragen nur, wenn die Bitte wirklich mehrdeutig ist.
+
+Bereits in der MixBar vorhandene Rezepte (id: Name):
+${list}`;
+}
+
+/* ───────────────────────── Rezept prüfen & normalisieren ───────────────────────── */
+
+export function slugify(s) {
+  return String(s).toLowerCase()
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'drink';
+}
+
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const text = (v, max = 400) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+/**
+ * Prüft die Werkzeug-Eingabe und baut daraus ein Rezept im Format von recipes.json.
+ * @returns {{ recipe: object|null, errors: string[] }}
+ */
+export function normalizeRecipe(input, { existingIds = [], collections = [] } = {}) {
+  const errors = [];
+  const i = input && typeof input === 'object' ? input : {};
+  const name = text(i.name, 60);
+  if (!name) errors.push('name fehlt');
+
+  const ingredients = (Array.isArray(i.ingredients) ? i.ingredients : []).map((x) => {
+    let unit = text(x?.unit, 12);
+    let amount = num(x?.amount);
+    let amountMax = num(x?.amountMax);
+    if (/^oz$/i.test(unit)) { // Sicherheitsnetz: oz → cl
+      unit = 'cl';
+      amount = amount != null ? amount * OZ_CL : null;
+      amountMax = amountMax != null ? amountMax * OZ_CL : null;
+    }
+    const ing = { name: text(x?.name, 60), amount, unit };
+    if (amountMax != null && amount != null && amountMax > amount) ing.amountMax = amountMax;
+    if (text(x?.note, 60)) ing.note = text(x.note, 60);
+    if (x?.optional === true) ing.optional = true;
+    if (x?.garnish === true) ing.garnish = true;
+    const size = num(x?.bottleSizeCl);
+    if (unit === 'cl' && size && size > 0 && !ing.garnish) ing.bottle = { size, label: 'Flasche', labelPlural: 'Flaschen' };
+    return ing;
+  }).filter((x) => x.name && x.amount != null && x.amount > 0);
+  if (!ingredients.length) errors.push('ingredients leer oder ungültig (name + amount > 0 nötig)');
+
+  const steps = (Array.isArray(i.steps) ? i.steps : []).map((s) => {
+    const raw = text(s?.text);
+    const bad = [...raw.matchAll(/\{\{(\d+)\}\}/g)].filter(([, n]) => !ingredients[+n]);
+    if (bad.length) errors.push(`Schritt "${raw.slice(0, 40)}": Platzhalter ${bad.map((b) => b[0]).join(', ')} ohne passende Zutat`);
+    const step = { title: text(s?.title, 30), text: raw };
+    const t = num(s?.timer);
+    if (t && t > 0) step.timer = Math.min(180, Math.round(t));
+    return step;
+  }).filter((s) => s.text);
+  if (!steps.length) errors.push('steps leer');
+
+  const g = i.glass || {};
+  const art = i.art || {};
+  const hexOr = (v, d) => (HEX.test(v || '') ? v : d);
+  const color = hexOr(i.color, '#C98A4B');
+
+  const recipe = {
+    id: '',
+    name,
+    category: text(i.category, 30) || 'Mixxer',
+    tags: [],
+    variationOf: existingIds.includes(i.variationOf) ? i.variationOf : null,
+    image: null,
+    imageCredit: null,
+    color,
+    accent: hexOr(i.accent, '#F2C98C'),
+    art: {
+      garnish: GARNISH.includes(art.garnish) ? art.garnish : 'none',
+      ice: ICE.includes(art.ice) ? art.ice : 'cubes',
+      fill: Math.min(0.95, Math.max(0.3, num(art.fill) ?? 0.7)),
+      ...(HEX.test(art.foam || '') ? { foam: art.foam } : {}),
+      ...(HEX.test(art.layer || '') ? { layer: art.layer } : {}),
+      ...(art.bubbles === true ? { bubbles: true } : {}),
+    },
+    glass: {
+      type: GLASSES.includes(g.type) ? g.type : 'tumbler',
+      name: text(g.name, 40) || 'Tumbler',
+      chill: g.chill === true,
+      chillNote: text(g.chillNote, 160),
+    },
+    ice: text(i.ice, 40) || 'Eiswürfel',
+    method: text(i.method, 40) || 'Gebaut im Glas',
+    ingredients,
+    steps,
+    garnish: {
+      text: text(i.garnish?.text, 80) || 'Keine',
+      how: text(i.garnish?.how, 200),
+      options: (Array.isArray(i.garnish?.options) ? i.garnish.options : []).map((o) => text(o, 80)).filter(Boolean).slice(0, 4),
+    },
+    tips: (Array.isArray(i.tips) ? i.tips : []).map((t) => text(t, 240)).filter(Boolean).slice(0, 4),
+    custom: true,
+  };
+  if (collections.length && Array.isArray(i.tags)) recipe.tags = i.tags.filter((t) => collections.includes(t));
+
+  let id = slugify(name);
+  if (existingIds.includes(id)) { let k = 2; while (existingIds.includes(`${id}-${k}`)) k++; id = `${id}-${k}`; }
+  recipe.id = id;
+  return { recipe: errors.length ? null : recipe, errors };
+}
+
+/* ───────────────────────── Chat-UI ───────────────────────── */
+
+const SUGGESTIONS = ['Negroni', 'Whiskey Sour', 'Aperol Spritz', 'Etwas Fruchtiges ohne Alkohol'];
+const ICON = {
+  spark: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z"/></svg>',
+  close: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  key: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9m-4 4 3 3m-6 0 2 2"/></svg>',
+  send: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13m-6-6 6 6-6 6"/></svg>',
+  trash: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+};
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* privat */ } },
+  del(k) { try { localStorage.removeItem(k); } catch { /* privat */ } },
+};
+
+function md(s, esc) {
+  return esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+}
+
+/**
+ * @param {object} app Schnittstelle zur App
+ *   recipes(): alle Rezepte · collections(): Sammlungs-IDs · add(recipe, replaceId?) · open(id)
+ *   esc, toast, haptic, drinkArt, amountText
+ */
+export function initMixxer(app) {
+  const root = document.getElementById('mixxer');
+  const fab = document.getElementById('mixxerFab');
+  let history = [];
+  let pending = []; // offene tool_results: { id, text: () => string, isError }
+  let busy = false;
+  let client = null;
+
+  root.innerHTML = `
+    <div class="mx-panel" role="dialog" aria-modal="true" aria-label="Mixxer">
+      <header class="mx-head">
+        <div class="mx-avatar">${ICON.spark}</div>
+        <div class="mx-title"><b>Mixxer</b><span>Dein Barkeeper für neue Rezepte</span></div>
+        <button class="icon-btn" data-mx="settings" aria-label="Einstellungen">${ICON.key}</button>
+        <button class="icon-btn" data-mx="close" aria-label="Schließen">${ICON.close}</button>
+      </header>
+      <div class="mx-body" id="mxBody"></div>
+      <form class="mx-input" id="mxForm">
+        <textarea id="mxText" rows="1" placeholder="Welchen Drink soll ich anlegen?" enterkeyhint="send" aria-label="Nachricht an Mixxer"></textarea>
+        <button class="mx-send" type="submit" aria-label="Senden">${ICON.send}</button>
+      </form>
+    </div>`;
+  const body = root.querySelector('#mxBody');
+  const input = root.querySelector('#mxText');
+  const form = root.querySelector('#mxForm');
+
+  const scrollDown = () => requestAnimationFrame(() => { body.scrollTop = body.scrollHeight; });
+  const bubble = (role, html, cls = '') => {
+    const el = document.createElement('div');
+    el.className = `mx-msg ${role} ${cls}`.trim();
+    el.innerHTML = html;
+    body.appendChild(el);
+    scrollDown();
+    return el;
+  };
+
+  function greet() {
+    body.innerHTML = '';
+    bubble('bot', 'Hi, ich bin <b>Mixxer</b>. Nenn mir einen Drink oder beschreib, worauf du Lust hast – ich lege das Rezept für deine MixBar an.');
+    const s = document.createElement('div');
+    s.className = 'mx-suggest';
+    s.innerHTML = SUGGESTIONS.map((t) => `<button type="button" data-suggest="${app.esc(t)}">${app.esc(t)}</button>`).join('');
+    body.appendChild(s);
+    form.hidden = false;
+  }
+
+  function showSettings(reason = '') {
+    const key = store.get('mixxerKey', '');
+    const customCount = app.recipes().filter((r) => r.custom).length;
+    body.innerHTML = `
+      <div class="mx-settings">
+        <h3>Claude verbinden</h3>
+        ${reason ? `<p class="mx-warn">${app.esc(reason)}</p>` : ''}
+        <p>Mixxer nutzt Claude über deinen eigenen API-Schlüssel. Du bekommst ihn in der Claude Console unter <b>Settings → API Keys</b>. Die Nutzung wird über dein Anthropic-Konto abgerechnet.</p>
+        <label class="mx-field"><span>API-Schlüssel</span>
+          <input id="mxKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" value="${app.esc(key)}">
+        </label>
+        <p class="mx-fine">Der Schlüssel wird nur auf diesem Gerät gespeichert. Anfragen gehen direkt von hier an Anthropic.</p>
+        <div class="mx-row">
+          <button type="button" class="btn primary" data-mx="save-key">Speichern</button>
+          ${key ? '<button type="button" class="btn ghost" data-mx="forget-key">Schlüssel entfernen</button>' : ''}
+        </div>
+        <h3>Deine Mixxer-Rezepte</h3>
+        <p>${customCount ? `${customCount} ${customCount === 1 ? 'Rezept' : 'Rezepte'} auf diesem Gerät.` : 'Noch keine eigenen Rezepte.'} Zum Löschen: „Auswahl“ in der Übersicht.</p>
+        ${customCount ? '<button type="button" class="btn ghost" data-mx="export">Als JSON kopieren</button><p class="mx-fine">Für <code>data/recipes.json</code> – dann sind sie auf allen Geräten.</p>' : ''}
+        ${key ? '<button type="button" class="link" data-mx="back">Zurück zum Chat</button>' : ''}
+      </div>`;
+    form.hidden = true;
+    setTimeout(() => root.querySelector('#mxKey')?.focus(), 50);
+  }
+
+  function open() {
+    root.hidden = false;
+    document.body.classList.add('mixxer-open');
+    requestAnimationFrame(() => root.classList.add('open'));
+    if (!store.get('mixxerKey', '')) showSettings();
+    else if (!body.children.length) greet();
+    if (!form.hidden) setTimeout(() => input.focus({ preventScroll: true }), 300);
+  }
+  function close() {
+    root.classList.remove('open');
+    document.body.classList.remove('mixxer-open');
+    setTimeout(() => { root.hidden = true; }, 280);
+  }
+
+  async function getClient() {
+    if (client) return client;
+    const { default: Anthropic } = await import('./vendor/anthropic-sdk.mjs');
+    client = new Anthropic({
+      apiKey: store.get('mixxerKey', ''),
+      dangerouslyAllowBrowser: true, // bewusst: Schlüssel gehört dem Nutzer und bleibt auf seinem Gerät
+      timeout: 120_000,
+      maxRetries: 2,
+    });
+    client.Anthropic = Anthropic;
+    return client;
+  }
+
+  async function callClaude() {
+    const c = await getClient();
+    return c.beta.messages.create({
+      model: MODEL,
+      max_tokens: 16000,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default', // bei einer Ablehnung übernimmt automatisch ein passendes Modell
+      output_config: { effort: 'medium' },
+      cache_control: { type: 'ephemeral' },
+      system: systemPrompt(app.recipes()),
+      tools: [RECIPE_TOOL],
+      tool_choice: { type: 'auto' },
+      messages: history,
+    });
+  }
+
+  function previewCard(recipe) {
+    const ings = recipe.ingredients.filter((x) => !x.garnish);
+    const existing = app.recipes().find((r) => r.custom && r.name.toLowerCase() === recipe.name.toLowerCase());
+    const el = document.createElement('div');
+    el.className = 'mx-recipe';
+    el.style.setProperty('--drink', recipe.color);
+    el.style.setProperty('--accent', recipe.accent);
+    el.innerHTML = `
+      <div class="mx-recipe-art">${app.drinkArt(recipe)}</div>
+      <div class="mx-recipe-body">
+        <p class="eyebrow">${app.esc(recipe.category)} · ${app.esc(recipe.glass.name)} · ${app.esc(recipe.method)}</p>
+        <h4>${app.esc(recipe.name)}</h4>
+        <ul>${ings.map((x) => `<li><span class="amt">${app.amountText(x)}</span>${app.esc(x.name)}</li>`).join('')}</ul>
+        <p class="mx-garnish">Garnitur: ${app.esc(recipe.garnish.text)} · ${recipe.steps.length} Schritte</p>
+        <button type="button" class="btn primary mx-add">${existing ? 'Vorhandenes ersetzen' : 'Zur MixBar hinzufügen'}</button>
+      </div>`;
+    const state = { status: 'shown', id: null };
+    el.querySelector('.mx-add').addEventListener('click', (e) => {
+      if (state.id) { close(); app.open(state.id); return; }
+      const saved = app.add(recipe, existing?.id);
+      state.status = existing ? 'replaced' : 'added';
+      state.id = saved.id;
+      app.haptic(12);
+      app.toast(`${recipe.name} ist jetzt in deiner MixBar`);
+      e.currentTarget.textContent = 'Hinzugefügt ✓ · Öffnen';
+      e.currentTarget.classList.replace('primary', 'ghost');
+    });
+    body.appendChild(el);
+    scrollDown();
+    return () => (state.status === 'shown'
+      ? 'Vorschau wurde angezeigt. Der Nutzer hat das Rezept (noch) nicht hinzugefügt.'
+      : `Der Nutzer hat das Rezept ${state.status === 'replaced' ? 'als Ersatz für das bisherige ' : ''}hinzugefügt (id: ${state.id}).`);
+  }
+
+  async function runTurn(retries = 0) {
+    const res = await callClaude();
+    if (res.stop_reason === 'refusal') {
+      bubble('bot', 'Dabei kann ich leider nicht helfen. Frag mich gern nach einem anderen Drink.', 'muted');
+      return;
+    }
+    history.push({ role: 'assistant', content: res.content }); // unverändert zurückgeben (inkl. Thinking-Blöcken)
+    for (const b of res.content) if (b.type === 'text' && b.text.trim()) bubble('bot', md(b.text.trim(), app.esc));
+
+    const uses = res.content.filter((b) => b.type === 'tool_use');
+    if (!uses.length) return;
+    const results = [];
+    let failed = false;
+    for (const u of uses) {
+      if (res.stop_reason === 'max_tokens') {
+        results.push({ id: u.id, text: () => 'Abgebrochen: Antwort war zu lang.', isError: true });
+        failed = true;
+        continue;
+      }
+      if (u.name !== RECIPE_TOOL.name) {
+        results.push({ id: u.id, text: () => `Unbekanntes Werkzeug: ${u.name}`, isError: true });
+        failed = true;
+        continue;
+      }
+      const ids = app.recipes().map((r) => r.id);
+      const { recipe, errors } = normalizeRecipe(u.input, { existingIds: ids, collections: app.collections() });
+      if (!recipe) {
+        results.push({ id: u.id, text: () => `Rezept ungültig: ${errors.join('; ')}. Bitte korrigiert erneut aufrufen.`, isError: true });
+        failed = true;
+      } else {
+        results.push({ id: u.id, text: previewCard(recipe) });
+      }
+    }
+    if (failed && retries < 2) {
+      history.push({ role: 'user', content: toResultBlocks(results) });
+      return runTurn(retries + 1);
+    }
+    if (failed) bubble('bot', 'Das Rezept ist mir nicht sauber gelungen. Versuch es bitte noch einmal.', 'muted');
+    pending = results;
+  }
+
+  const toResultBlocks = (results) => results.map((r) => ({
+    type: 'tool_result', tool_use_id: r.id, content: r.text(), ...(r.isError ? { is_error: true } : {}),
+  }));
+
+  async function send(msg) {
+    msg = msg.trim();
+    if (!msg || busy) return;
+    if (!navigator.onLine) { bubble('bot', 'Du bist offline – Mixxer braucht eine Internetverbindung.', 'muted'); return; }
+    busy = true;
+    body.querySelector('.mx-suggest')?.remove();
+    bubble('me', app.esc(msg).replace(/\n/g, '<br>'));
+    input.value = '';
+    autosize();
+    const savedPending = pending;
+    const userMsg = { role: 'user', content: [...toResultBlocks(pending), { type: 'text', text: msg }] };
+    const historyLen = history.length;
+    history.push(userMsg);
+    pending = [];
+    const typing = bubble('bot', '<span class="dots"><i></i><i></i><i></i></span>', 'typing');
+    try {
+      await runTurn();
+    } catch (err) {
+      history.length = historyLen; // Verlauf konsistent halten
+      pending = savedPending;
+      handleError(err);
+    } finally {
+      typing.remove();
+      busy = false;
+    }
+  }
+
+  function handleError(err) {
+    const A = client?.Anthropic;
+    console.warn('Mixxer', err);
+    if (A && err instanceof A.AuthenticationError) { client = null; showSettings('Der API-Schlüssel wurde nicht akzeptiert. Bitte prüfen.'); return; }
+    if (A && err instanceof A.PermissionDeniedError) { bubble('bot', 'Dein API-Schlüssel hat keinen Zugriff auf dieses Modell.', 'muted'); return; }
+    if (A && err instanceof A.RateLimitError) { bubble('bot', 'Gerade zu viele Anfragen – versuch es in einer Minute noch einmal.', 'muted'); return; }
+    if (A && err instanceof A.APIConnectionError) { bubble('bot', 'Keine Verbindung zu Claude. Bist du online?', 'muted'); return; }
+    if (A && err instanceof A.APIError) { bubble('bot', `Claude meldet einen Fehler (${err.status ?? '–'}). Bitte später noch einmal versuchen.`, 'muted'); return; }
+    bubble('bot', 'Da ist etwas schiefgegangen. Bitte noch einmal versuchen.', 'muted');
+  }
+
+  function autosize() {
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(140, input.scrollHeight)}px`;
+  }
+
+  /* Events */
+  fab.addEventListener('click', () => { app.haptic(8); open(); });
+  root.addEventListener('click', (e) => {
+    if (e.target === root) { close(); return; }
+    const s = e.target.closest('[data-suggest]');
+    if (s) { send(s.dataset.suggest); return; }
+    const b = e.target.closest('[data-mx]');
+    if (!b) return;
+    const a = b.dataset.mx;
+    if (a === 'close') close();
+    if (a === 'settings') showSettings();
+    if (a === 'back') { greet(); history = []; pending = []; }
+    if (a === 'save-key') {
+      const v = root.querySelector('#mxKey').value.trim();
+      if (!v) { app.toast('Bitte einen Schlüssel eingeben'); return; }
+      store.set('mixxerKey', v);
+      client = null;
+      history = []; pending = [];
+      greet();
+      app.toast('Mixxer ist verbunden');
+    }
+    if (a === 'forget-key') { store.del('mixxerKey'); client = null; showSettings(); app.toast('Schlüssel entfernt'); }
+    if (a === 'export') {
+      const json = JSON.stringify(app.recipes().filter((r) => r.custom).map(({ custom, ...r }) => r), null, 2);
+      navigator.clipboard?.writeText(json).then(() => app.toast('Rezepte als JSON kopiert'), () => app.toast('Kopieren nicht möglich'));
+    }
+  });
+  form.addEventListener('submit', (e) => { e.preventDefault(); send(input.value); });
+  input.addEventListener('input', autosize);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(input.value); }
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !root.hidden) close(); });
+
+  return { open, close };
+}
