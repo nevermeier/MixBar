@@ -1,3 +1,7 @@
 node_modules/
 _site/
 test-results/
+
+# Lokale Geheimnisse (Mixxer-Schlüssel) – niemals committen
+.env
+.env.*

@@ -1,6 +1,6 @@
 import { drinkArt, glassIcon } from './art.js';
 import { loadAllPhotos, savePhoto, deletePhoto, resizeImage } from './photos.js';
-import { initMixxer, OZ_CL } from './mixxer.js';
+import { initMixxer, OZ_CL, loadLocalSetup, takeKeyFromHash, saveKey } from './mixxer.js';
 
 /* ───────────────────────── Helpers ───────────────────────── */
 
@@ -1056,6 +1056,20 @@ function toast(msg, { action, onAction, onExpire } = {}) {
   }, action ? 5000 : 2400);
 }
 
+/* ── Mixxer per Einrichtungs-Link verbinden (QR-Code vom eigenen Rechner) ── */
+let mixxer = null;
+let linkKey = null;
+function offerLinkKey(key) {
+  if (key === null) return;
+  if (!key) { toast('Der Einrichtungs-Link enthält keinen gültigen Schlüssel'); return; }
+  if (store.get('mixxerKey', '') === key) { toast('Mixxer ist auf diesem Gerät schon verbunden'); return; }
+  linkKey = key;
+  openSheet(`<h2 class="sheet-title">Mixxer verbinden?</h2>
+    <p class="sheet-sub">Dieser Link enthält einen Claude-API-Schlüssel (<code>${esc(key.slice(0, 10))}…${esc(key.slice(-4))}</code>). Er wird nur auf diesem Gerät gespeichert. Bestätige nur, wenn du den Link selbst erzeugt hast.</p>
+    <button class="sheet-btn primary" data-sheet="key-yes">Verbinden</button>
+    <button class="sheet-btn ghost" data-sheet="key-no">Abbrechen</button>`, { label: 'Mixxer verbinden' });
+}
+
 /* ───────────────────────── Events ───────────────────────── */
 
 function bindEvents() {
@@ -1113,6 +1127,7 @@ function bindEvents() {
 
   // Zurück-Taste / Wischgeste des Systems und geänderter #anker
   const syncWithUrl = async () => {
+    if (location.hash.startsWith('#mixxer-key=')) { offerLinkKey(takeKeyFromHash()); return; }
     const target = location.hash.slice(1);
     if (state.current && state.current.id !== target) {
       state.pushed = false;
@@ -1158,6 +1173,8 @@ function bindEvents() {
     const b = e.target.closest('[data-sheet]');
     if (!b) return;
     const a = b.dataset.sheet;
+    if (a === 'key-yes' && linkKey) { saveKey(linkKey); mixxer?.reconnect(); toast('Mixxer ist verbunden'); }
+    if (a === 'key-yes' || a === 'key-no') linkKey = null;
     if (a === 'new') $('#photoInput').click();
     if (a === 'reset') resetPhoto();
     closeSheet();
@@ -1208,10 +1225,12 @@ function bindEvents() {
 async function init() {
   const h = new Date().getHours();
   $('#brandSub').textContent = h >= 5 && h < 17 ? 'Bereit für den Aperitivo?' : 'Was mixen wir heute?';
+  const fromLink = takeKeyFromHash(); // vor allem anderen: Schlüssel sofort aus der Adresse entfernen
   bindEvents();
   const [data, photos] = await Promise.all([
     fetch('data/recipes.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }),
     loadAllPhotos().catch(() => new Map()),
+    loadLocalSetup(),
   ]);
   const builtin = new Set(data.recipes.map((r) => r.id));
   const custom = store.get('customRecipes', []).filter((r) => r && r.id && !builtin.has(r.id)).map((r) => ({ ...r, custom: true }));
@@ -1220,7 +1239,7 @@ async function init() {
   state.photos = photos;
   const known = new Set(state.recipes.map((r) => r.id));
   state.recent = state.recent.filter((id) => known.has(id));
-  initMixxer({
+  mixxer = initMixxer({
     recipes: () => state.recipes,
     collections: () => state.collections.map((c) => c.id),
     add: addCustomRecipe,
@@ -1228,6 +1247,7 @@ async function init() {
     esc, toast, haptic, drinkArt, amountText,
   });
   rerender();
+  offerLinkKey(fromLink);
   const id = location.hash.slice(1);
   if (id && byId(id)) {
     history.replaceState(null, '', location.pathname + location.search);

@@ -593,6 +593,8 @@ code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--m
   display: flex; align-items: center; justify-content: center; gap: 10px;
 }
 .sheet-btn.danger { color: #FF8A80; }
+.sheet-btn.primary { background: var(--amber); color: var(--on-accent); }
+.sheet-sub code { color: var(--text); }
 .sheet-btn.ghost { background: transparent; color: var(--muted); }
 
 .toast {
@@ -738,6 +740,11 @@ body.detail-open .mixxer-fab, body.mixxer-open .mixxer-fab { opacity: 0; pointer
 .mx-settings p { margin: 0; line-height: 1.45; }
 .mx-warn { color: #FF8A80; }
 .mx-info { color: var(--amber); font-weight: 600; }
+.mx-pair { display: grid; gap: 12px; margin-top: 4px; }
+.mx-qr { justify-self: center; width: min(100%, 280px); padding: 10px; border-radius: 18px; background: #fff; }
+.mx-qr svg { display: block; width: 100%; height: auto; }
+.mx-seg { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.mx-seg button { padding: 0 10px; font-size: var(--fs-sm); }
 .mx-fine { color: var(--faint); font-size: 13px; }
 .mx-field { display: grid; gap: 6px; }
 .mx-field span { font-size: 13px; font-weight: 600; color: var(--muted); }

@@ -7,11 +7,14 @@
   "scripts": {
     "start": "node tests/server.mjs",
     "test": "node --test --test-concurrency=1 \"tests/*.test.mjs\"",
-    "build:sdk": "esbuild tests/sdk-entry.mjs --bundle --format=esm --platform=browser --minify --legal-comments=none --banner:js='/*! @anthropic-ai/sdk – MIT License – https://github.com/anthropics/anthropic-sdk-typescript */' --outfile=js/vendor/anthropic-sdk.mjs"
+    "build:sdk": "esbuild tests/sdk-entry.mjs --bundle --format=esm --platform=browser --minify --legal-comments=none --banner:js='/*! @anthropic-ai/sdk – MIT License – https://github.com/anthropics/anthropic-sdk-typescript */' --outfile=js/vendor/anthropic-sdk.mjs",
+    "lan": "node tests/server.mjs --lan",
+    "build:qr": "esbuild tests/qr-entry.mjs --bundle --format=esm --platform=browser --minify --legal-comments=none --banner:js='/*! qrcode-generator – MIT License – https://github.com/kazuhikoarase/qrcode-generator */' --outfile=js/vendor/qrcode.mjs"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "1.8.0",
     "esbuild": "0.25.10",
-    "playwright": "1.63.0"
+    "playwright": "1.63.0",
+    "qrcode-generator": "^1.4.4"
   }
 }

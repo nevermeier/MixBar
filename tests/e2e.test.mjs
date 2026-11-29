@@ -440,18 +440,18 @@ test('Mixxer: Schlüssel einrichten, Rezept per Chat anlegen, hinzufügen, öffn
   await page.keyboard.press('Enter');
   await page.waitForSelector('#mxKey');
   assert.match(await page.textContent('.mx-info'), /Negroni/);
-  await page.fill('#mxKey', 'sk-ant-falsch');
+  await page.fill('#mxKey', 'sk-ant-falsch-00000000000000000000');
   await page.click('[data-mx="save-key"]'); // schickt die wartende Nachricht → 401
   await page.waitForSelector('.mx-warn');
   assert.match(await page.textContent('.mx-warn'), /nicht akzeptiert/);
 
-  await page.fill('#mxKey', 'sk-ant-test');
+  await page.fill('#mxKey', 'sk-ant-test-000000000000000000000000');
   await page.click('[data-mx="save-key"]'); // wartende Nachricht wird erneut geschickt
   await page.waitForSelector('.mx-recipe');
 
   // Anfrage an Claude
   const first = requests[1];
-  assert.equal(first.headers.authorization, 'Bearer sk-ant-test');
+  assert.equal(first.headers.authorization, 'Bearer sk-ant-test-000000000000000000000000');
   assert.equal(first.headers['anthropic-dangerous-direct-browser-access'], 'true');
   assert.equal(first.body.model, 'claude-opus-5-5');
   assert.equal(first.body.fallbacks, 'default');

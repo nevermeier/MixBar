@@ -231,6 +231,59 @@ export function normalizeRecipe(input, { existingIds = [], collections = [] } = 
   return { recipe: errors.length ? null : recipe, errors };
 }
 
+/* ───────────────────────── Schlüssel: lokal & per Einrichtungs-Link ───────────────────────── */
+
+export const KEY_RE = /^sk-ant-[A-Za-z0-9_-]{20,}$/;
+export const PUBLIC_URL = 'https://nevermeier.github.io/MixBar/';
+const LOCAL_HOST = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|[\w-]+\.local)$/;
+let localSetup = {};
+
+/**
+ * Nur beim lokalen Server (npm start / npm run lan): Konfiguration laden.
+ * Den Schlüssel aus .env.local gibt der Server ausschließlich an localhost heraus.
+ */
+export async function loadLocalSetup() {
+  if (location.protocol !== 'http:' || !LOCAL_HOST.test(location.hostname)) return localSetup;
+  try {
+    localSetup = (await import('../local-config.js')).default || {};
+  } catch { localSetup = {}; }
+  const key = localSetup.mixxerKey;
+  if (key && KEY_RE.test(key) && (!store.get('mixxerKey', '') || store.get('mixxerKeyLocal', false))) {
+    store.set('mixxerKey', key);
+    store.set('mixxerKeyLocal', true); // folgt Änderungen in .env.local
+  }
+  return localSetup;
+}
+
+/**
+ * Einrichtungs-Link „…#mixxer-key=sk-ant-…“: Schlüssel aus der Adresse nehmen und die Adresse sofort bereinigen.
+ * Der Teil nach # wird von Browsern nie an einen Server geschickt.
+ * @returns {string|null} gültiger Schlüssel, '' bei ungültigem Wert, null ohne Link
+ */
+export function takeKeyFromHash() {
+  const m = location.hash.match(/^#mixxer-key=([^&]*)/);
+  if (!m) return null;
+  history.replaceState(null, '', location.pathname + location.search);
+  let key = '';
+  try { key = decodeURIComponent(m[1]).trim(); } catch { /* ungültig */ }
+  return KEY_RE.test(key) ? key : '';
+}
+
+export function saveKey(key) {
+  store.set('mixxerKey', key);
+  store.set('mixxerKeyLocal', false);
+}
+
+/** Ziele für den QR-Code: online (HTTPS, mit Offline-Modus) und – bei npm run lan – lokal im WLAN. */
+function pairTargets() {
+  const online = localSetup.publicUrl || (location.protocol === 'https:' ? location.origin + location.pathname : PUBLIC_URL);
+  const out = [{ id: 'online', label: 'Online-Version', url: online, note: 'Empfohlen: läuft auch offline und hält das Display an. Der Schlüssel geht dabei nicht übers Netz – er steckt nur im QR-Code.' }];
+  for (const u of localSetup.lanUrls || []) {
+    out.push({ id: u, label: `WLAN · ${new URL(u).host}`, url: u, note: 'Nur solange „npm run lan“ auf diesem Rechner läuft und beide im selben WLAN sind. Ohne Offline-Modus und „Display an“ (Browser erlauben das nur über HTTPS).' });
+  }
+  return out;
+}
+
 /* ───────────────────────── Chat-UI ───────────────────────── */
 
 const SUGGESTIONS = ['Negroni', 'Whiskey Sour', 'Aperol Spritz', 'Etwas Fruchtiges ohne Alkohol'];
@@ -317,18 +370,43 @@ export function initMixxer(app) {
         <label class="mx-field"><span>API-Schlüssel</span>
           <input id="mxKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" value="${app.esc(key)}">
         </label>
-        <p class="mx-fine">Der Schlüssel wird nur auf diesem Gerät gespeichert. Anfragen gehen direkt von hier an Anthropic.</p>
+        <p class="mx-fine">Der Schlüssel wird nur auf diesem Gerät gespeichert. Anfragen gehen direkt von hier an Anthropic.${store.get('mixxerKeyLocal', false) ? ' Er stammt aus <code>.env.local</code> auf diesem Rechner.' : ''}</p>
         <div class="mx-row">
           <button type="button" class="btn primary" data-mx="save-key">Speichern</button>
           ${key ? '<button type="button" class="btn ghost" data-mx="forget-key">Schlüssel entfernen</button>' : ''}
         </div>
+        ${key ? `<h3>iPad oder iPhone verbinden</h3>
+        <p>Zeigt einen QR-Code. Mit der Kamera scannen, im Browser bestätigen – fertig, ohne den Schlüssel abzutippen.</p>
+        <button type="button" class="btn ghost" data-mx="pair">QR-Code anzeigen</button>
+        <div id="mxPair"></div>` : ''}
         <h3>Deine Mixxer-Rezepte</h3>
-        <p>${customCount ? `${customCount} ${customCount === 1 ? 'Rezept' : 'Rezepte'} auf diesem Gerät.` : 'Noch keine eigenen Rezepte.'} Zum Löschen: „Auswahl“ in der Übersicht.</p>
+        <p>${customCount ? `${customCount} ${customCount === 1 ? 'Rezept' : 'Rezepte'} auf diesem Gerät.` : 'Noch keine eigenen Rezepte.'} Zum Löschen: „Meine Bar“ in der Übersicht.</p>
         ${customCount ? '<button type="button" class="btn ghost" data-mx="export">Als JSON kopieren</button><p class="mx-fine">Für <code>data/recipes.json</code> – dann sind sie auf allen Geräten.</p>' : ''}
         <button type="button" class="link" data-mx="back">Zurück zum Chat</button>
       </div>`;
     form.hidden = true;
     setTimeout(() => root.querySelector('#mxKey')?.focus(), 50);
+  }
+
+  let pairTarget = 0;
+  async function showPair() {
+    const el = root.querySelector('#mxPair');
+    const key = store.get('mixxerKey', '');
+    if (!el || !key) return;
+    const targets = pairTargets();
+    const t = targets[Math.min(pairTarget, targets.length - 1)];
+    const link = `${t.url}#mixxer-key=${encodeURIComponent(key)}`;
+    let svg = '';
+    try { svg = (await import('./vendor/qrcode.mjs')).qrSvg(link); } catch { svg = '<p class="mx-warn">QR-Code konnte nicht erzeugt werden.</p>'; }
+    el.innerHTML = `<div class="mx-pair">
+      ${targets.length > 1 ? `<div class="seg mx-seg" role="tablist" aria-label="Ziel">${targets.map((x, i) => `<button type="button" role="tab" data-pair="${i}" aria-selected="${x === t}">${app.esc(x.label)}</button>`).join('')}</div>` : ''}
+      <div class="mx-qr" role="img" aria-label="QR-Code mit Einrichtungs-Link">${svg}</div>
+      <p class="mx-fine">${app.esc(t.note)}</p>
+      <p class="mx-warn">Der Code enthält deinen Schlüssel – nicht fotografieren, teilen oder als Screenshot behalten.</p>
+      <div class="mx-row"><button type="button" class="btn ghost" data-mx="copy-link">Link kopieren</button><button type="button" class="btn ghost" data-mx="pair-hide">Ausblenden</button></div>
+    </div>`;
+    el.dataset.link = link;
+    el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
   function open() {
@@ -505,6 +583,8 @@ export function initMixxer(app) {
   fab.addEventListener('click', () => { app.haptic(8); open(); });
   root.addEventListener('click', (e) => {
     if (e.target === root) { close(); return; }
+    const pt = e.target.closest('[data-pair]');
+    if (pt) { pairTarget = +pt.dataset.pair; showPair(); return; }
     const s = e.target.closest('[data-suggest]');
     if (s) { send(s.dataset.suggest); return; }
     const b = e.target.closest('[data-mx]');
@@ -514,16 +594,25 @@ export function initMixxer(app) {
     if (a === 'settings') showSettings();
     if (a === 'back') { waiting = ''; greet(); history = []; pending = []; }
     if (a === 'save-key') {
-      const v = root.querySelector('#mxKey').value.trim();
+      let v = root.querySelector('#mxKey').value.trim();
+      const fromLink = v.match(/#mixxer-key=([^&\s]+)/); // auch ein kompletter Einrichtungs-Link darf eingefügt werden
+      if (fromLink) { try { v = decodeURIComponent(fromLink[1]); } catch { /* bleibt ungültig */ } }
       if (!v) { app.toast('Bitte einen Schlüssel eingeben'); return; }
-      store.set('mixxerKey', v);
+      if (!KEY_RE.test(v)) { app.toast('Das sieht nicht nach einem Claude-Schlüssel aus (sk-ant-…)'); return; }
+      saveKey(v);
       client = null;
       history = []; pending = [];
       greet();
       app.toast('Mixxer ist verbunden');
       if (waiting) { const m = waiting; waiting = ''; send(m); }
     }
-    if (a === 'forget-key') { store.del('mixxerKey'); client = null; showSettings(); app.toast('Schlüssel entfernt'); }
+    if (a === 'forget-key') { store.del('mixxerKey'); store.del('mixxerKeyLocal'); client = null; showSettings(); app.toast('Schlüssel entfernt'); }
+    if (a === 'pair') { pairTarget = 0; showPair(); }
+    if (a === 'pair-hide') { const el = root.querySelector('#mxPair'); el.innerHTML = ''; delete el.dataset.link; }
+    if (a === 'copy-link') {
+      navigator.clipboard?.writeText(root.querySelector('#mxPair').dataset.link || '')
+        .then(() => app.toast('Link kopiert – nur an dich selbst schicken'), () => app.toast('Kopieren nicht möglich'));
+    }
     if (a === 'export') {
       const json = JSON.stringify(app.recipes().filter((r) => r.custom).map(({ custom, ...r }) => r), null, 2);
       navigator.clipboard?.writeText(json).then(() => app.toast('Rezepte als JSON kopiert'), () => app.toast('Kopieren nicht möglich'));
@@ -536,5 +625,8 @@ export function initMixxer(app) {
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !root.hidden) close(); });
 
-  return { open, close };
+  /** Nach einem neuen Schlüssel (z. B. aus einem Einrichtungs-Link) frisch verbinden. */
+  function reconnect() { client = null; history = []; pending = []; if (!root.hidden) greet(); }
+
+  return { open, close, reconnect };
 }
