@@ -3,7 +3,7 @@ export const NEGRONI = {
   name: 'Negroni', category: 'Short Drink', variationOf: null, color: '#B3261E', accent: '#FF9C8A',
   glass: { type: 'tumbler', name: 'Tumbler', chill: false, chillNote: 'Nicht nötig.' },
   ice: 'Großer Eiswürfel', method: 'Gerührt',
-  art: { garnish: 'citrus', ice: 'cubes', fill: 0.6, foam: null, layer: null, bubbles: false },
+  art: { garnish: ['orange-zest'], inside: [], texture: 'clear', ice: 'cubes', fill: 0.6, foam: null, layer: null },
   ingredients: [
     { name: 'Gin', amount: 1, amountMax: null, unit: 'oz', note: null, optional: false, garnish: false, bottleSizeCl: 70 },
     { name: 'Campari', amount: 3, amountMax: null, unit: 'cl', note: null, optional: false, garnish: false, bottleSizeCl: 70 },

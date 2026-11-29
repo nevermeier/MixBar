@@ -19,6 +19,8 @@ test('gültiges Rezept wird übernommen, oz in cl umgerechnet, Flaschen gesetzt'
   assert.equal(recipe.steps[1].timer, 25);
   assert.equal(recipe.steps[0].timer, undefined);
   assert.equal(recipe.art.foam, undefined);
+  assert.deepEqual(recipe.art.garnish, ['orange-zest']);
+  assert.equal(recipe.art.texture, 'clear');
 });
 
 test('IDs bleiben eindeutig', () => {
@@ -40,13 +42,15 @@ test('ungültige Werte fallen auf sichere Standards zurück', () => {
   const { recipe } = normalizeRecipe({
     ...NEGRONI, color: 'rot', variationOf: 'gibts-nicht',
     glass: { type: 'eimer', name: '', chill: 'ja', chillNote: '' },
-    art: { garnish: 'feuerwerk', ice: 'lava', fill: 7, foam: 'weiß', layer: null, bubbles: false },
+    art: { garnish: ['feuerwerk', 'mint'], inside: ['lava'], texture: 'glitzer', ice: 'lava', fill: 7, foam: 'weiß', layer: null },
   }, { existingIds: ['mojito'] });
   assert.match(recipe.color, /^#[0-9A-F]{6}$/i);
   assert.equal(recipe.variationOf, null);
   assert.equal(recipe.glass.type, 'tumbler');
   assert.equal(recipe.glass.chill, false);
-  assert.equal(recipe.art.garnish, 'none');
+  assert.deepEqual(recipe.art.garnish, ['mint']);
+  assert.deepEqual(recipe.art.inside, []);
+  assert.equal(recipe.art.texture, 'clear');
   assert.equal(recipe.art.ice, 'cubes');
   assert.equal(recipe.art.fill, 0.95);
 });

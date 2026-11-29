@@ -4,9 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const data = JSON.parse(await readFile(new URL('../data/recipes.json', import.meta.url), 'utf8'));
-const GLASSES = ['wine', 'copa', 'highball', 'tumbler', 'coupe', 'martini', 'hurricane'];
-const GARNISH = ['citrus', 'cucumber', 'mint', 'passion', 'beans', 'pineapple', 'none'];
-const ICE = ['cubes', 'crushed', 'none'];
+import { GLASSES, GARNISH, INSIDE, TEXTURES, ICE, expectedArt } from '../js/art-spec.js';
 const HEX = /^#[0-9a-f]{6}$/i;
 
 test('IDs sind eindeutig und URL-tauglich', () => {
@@ -25,7 +23,10 @@ test('Pflichtfelder und erlaubte Werte', () => {
     assert.ok(r.glass.name, `glass.name ${at}`);
     assert.equal(typeof r.glass.chill, 'boolean', `glass.chill ${at}`);
     if (r.art) {
-      if (r.art.garnish) assert.ok(GARNISH.includes(r.art.garnish), `art.garnish ${at}`);
+      assert.ok(Array.isArray(r.art.garnish), `art.garnish ist eine Liste ${at}`);
+      r.art.garnish.forEach((g) => assert.ok(GARNISH.includes(g), `art.garnish ${g} ${at}`));
+      (r.art.inside || []).forEach((g) => assert.ok(INSIDE.includes(g), `art.inside ${g} ${at}`));
+      assert.ok(TEXTURES.includes(r.art.texture), `art.texture ${at}`);
       if (r.art.ice) assert.ok(ICE.includes(r.art.ice), `art.ice ${at}`);
       if (r.art.glass) assert.ok(GLASSES.includes(r.art.glass), `art.glass ${at}`);
     }
@@ -77,5 +78,19 @@ test('Alle gewünschten Start-Rezepte sind vorhanden', () => {
   const names = data.recipes.map((r) => r.name);
   for (const n of ['Sarti Spritz', 'Gin Tonic', 'Passion Fruit Mojito', 'Mojito', 'Espresso Martini', 'Ube Espresso Martini', 'Ube Colada', 'Ube White Russian']) {
     assert.ok(names.includes(n), n);
+  }
+});
+
+test('Bild passt zum Rezept: jede Garnitur-Zutat ist in der Illustration zu sehen', () => {
+  for (const r of data.recipes) {
+    const shown = [...r.art.garnish, ...(r.art.inside || [])];
+    for (const i of r.ingredients.filter((x) => x.garnish)) {
+      const want = expectedArt(i.name);
+      if (!want) continue; // allgemeine Angabe wie „Garnitur passend zum Gin“
+      assert.ok(want.some((w) => shown.includes(w)), `${i.name} fehlt im Bild von ${r.id} (erwartet: ${want.join(' oder ')})`);
+    }
+    // Cremige Drinks sind undurchsichtig, Schaum braucht eine Schaumfarbe, Schichten eine Schichtfarbe
+    if (r.art.texture === 'foam') assert.match(r.art.foam || '', HEX, `art.foam ${r.id}`);
+    if (r.art.texture === 'layered') assert.match(r.art.layer || '', HEX, `art.layer ${r.id}`);
   }
 });
