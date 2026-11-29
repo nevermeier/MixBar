@@ -7,7 +7,7 @@ Cocktail-Rezepte als mobile-first Web-App (PWA, offline-fähig) – gebaut fürs
 - **Mix-Modus:** Zutaten abhaken + Portionsrechner (1–30 Drinks inkl. Flaschenbedarf, Einkaufsliste teilen) → Glas → ein Schritt pro Screen → Garnieren & Servieren. Fortschritt nach Phasen (Vorbereiten · Mixen · Servieren), Zutatenliste jederzeit über das Listen-Symbol
 - Wischen oder große Buttons, Timer bei Shake-/Rühr-Schritten, Display bleibt an (Wake Lock)
 - **Meine Bar:** Drinks ausblenden, die gerade nicht verfügbar sind, oder fehlende **Zutaten** ausschalten – betroffene Drinks zeigen „Fehlt: …“, der Filter „Jetzt mixbar“ zeigt, was geht (gespeichert pro Gerät, „Alle aus“ und Löschen mit „Rückgängig“)
-- **cl / oz:** in den Einstellungen (⚙︎) und im Mix-Modus. Umrechnung nach Bar-Faustregel **1 oz ≈ 3 cl, ½ oz ≈ 1,5 cl**, gerundet auf Viertel bzw. Drittel (`≈` markiert gerundete Werte)
+- **cl / oz / Cups:** in den Einstellungen (⚙︎) und im Mix-Modus. **Cups** zeigt alles in deinen eigenen Messbechern (Standard 1,5 cl und 3 cl, bis zu drei Größen in cl oder oz einstellbar), z. B. „1× 3 cl + 1× 1,5 cl“. Damit das aufgeht, wird das ganze Rezept um höchstens 20–25 % skaliert – mal etwas mehr, mal etwas weniger, das Verhältnis der Zutaten bleibt so gut wie gleich. Der Mix-Modus zeigt die Rezeptmenge zum Vergleich und wie viel größer/kleiner der Drink wird; die Einkaufsliste bleibt in cl. Sonst: Umrechnung nach Bar-Faustregel **1 oz ≈ 3 cl, ½ oz ≈ 1,5 cl**, gerundet auf Viertel bzw. Drittel (`≈` markiert gerundete Werte)
 - **Mixxer:** Chat-Barkeeper (Button unten rechts), der per Claude neue Rezepte anlegt – siehe unten
 - **Bilder:** Fotos pro Rezept (siehe [`docs/BILDER.md`](docs/BILDER.md)) oder eigene Fotos per Kamera/Upload (lokal in IndexedDB). Ohne Foto zeichnet die App eine Illustration, die aus den Rezeptdaten zusammengesetzt wird: Glas, Eis, Optik der Flüssigkeit, Zutaten im Glas und alle Garnituren
 
@@ -22,7 +22,8 @@ Jeder Push auf `main` wird automatisch getestet und per GitHub Actions auf GitHu
 Kein Build nötig:
 
 ```bash
-npm start            # → http://localhost:8000
+npm start            # → http://localhost:8000 (nur dieser Rechner)
+npm run lan          # zusätzlich im WLAN erreichbar (iPad/iPhone)
 npm install && npx playwright install chromium   # einmalig für die Tests
 npm test             # Datenprüfung der Rezepte + End-to-End-Tests im Browser
 ```
@@ -60,6 +61,26 @@ Unten rechts öffnet **Mixxer** einen Chat. Schreib einen Drink („Negroni“) 
 - **Auf alle Geräte bringen:** Mixxer → Schlüssel-Symbol → „Als JSON kopieren“ und die Einträge in `data/recipes.json` einfügen.
 - Claude liefert Rezepte über ein Werkzeug (`add_recipe`, striktes JSON-Schema); die App prüft jedes Rezept (Platzhalter, Mengen, Glas, Farben) und lässt Claude bei Fehlern automatisch korrigieren. Amerikanische oz-Angaben werden in cl umgerechnet. Claude beschreibt auch das Bild (Garnituren, Zutaten im Glas, Optik), damit die Illustration zum Rezept passt.
 - Das Claude-SDK liegt gebündelt in `js/vendor/anthropic-sdk.mjs` (neu bauen: `npm run build:sdk`) und wird erst geladen, wenn Mixxer etwas sendet.
+
+
+### Schlüssel lokal hinterlegen & aufs iPad bringen
+
+1. Im Projektordner eine Datei `.env.local` anlegen (steht in `.gitignore`, wird nie committet):
+   ```
+   MIXXER_KEY=sk-ant-…
+   ```
+2. `npm start` → auf `http://localhost:8000` ist Mixxer sofort verbunden.
+3. **iPad/iPhone:** auf dem Rechner Mixxer → Schlüssel-Symbol → **„QR-Code anzeigen“**, mit der Kamera des iPads scannen, in Safari **„Verbinden“** bestätigen. Danach „Teilen → Zum Home-Bildschirm“.
+   - **Online-Version (empfohlen):** öffnet die App über HTTPS – mit Offline-Modus und „Display bleibt an“. Funktioniert, sobald dieser Stand auf `main` veröffentlicht ist.
+   - **WLAN:** mit `npm run lan` statt `npm start` erscheint zusätzlich ein Link ins lokale Netz (beide Geräte im selben WLAN). Browser erlauben Offline-Modus und Wake Lock nur über HTTPS – lokal im WLAN fehlen diese beiden.
+
+**Warum das sicher ist**
+
+- Der Schlüssel steht im Link nur hinter `#`. Dieser Teil wird von Browsern nie an einen Server geschickt – weder an GitHub Pages noch an den lokalen Server. Die App speichert ihn nach Bestätigung im Gerät und entfernt ihn sofort aus der Adresszeile.
+- Der lokale Server gibt den Schlüssel aus `.env.local` nur an Anfragen vom eigenen Rechner (localhost) heraus, nie an Geräte im WLAN, und liefert keine versteckten Dateien (`.env.local`, `.git`, `node_modules`) aus.
+- Ein Link mit fremdem Schlüssel wird nie stillschweigend übernommen – die App fragt immer nach.
+- Empfehlung: in der Claude Console einen eigenen Schlüssel nur für MixBar mit Ausgabenlimit anlegen. QR-Code nicht fotografieren oder teilen.
+- iOS trennt teilweise den Speicher von Safari und Home-Bildschirm-App. Fragt Mixxer in der Home-Bildschirm-App trotzdem nach dem Schlüssel: auf dem Rechner „Link kopieren“, per AirDrop/Universal Clipboard aufs iPad und den kompletten Link dort ins Schlüsselfeld einfügen.
 
 ## Fotos
 
