@@ -6,6 +6,8 @@ Cocktail-Rezepte als mobile-first Web-App (PWA, offline-fähig) – gebaut fürs
 - **Mix-Modus:** Zutaten abhaken + Portionsrechner (1–30 Drinks inkl. Flaschenbedarf) → Glas → ein Schritt pro Screen → Garnieren & Servieren
 - Wischen oder große Buttons, Timer bei Shake-/Rühr-Schritten, Display bleibt an (Wake Lock), Fortschrittsanzeige
 - **Getränkeauswahl:** Drinks, die gerade nicht verfügbar sind, über „Auswahl“ ausschalten – sie verschwinden aus Übersicht, Filtern, Suche und Variations-Verweisen (gespeichert pro Gerät)
+- **cl / oz:** Umschalter in der Kopfzeile und im Mix-Modus. Umrechnung nach Bar-Faustregel **1 oz ≈ 3 cl, ½ oz ≈ 1,5 cl**, gerundet auf Viertel bzw. Drittel (`≈` markiert gerundete Werte)
+- **Mixxer:** Chat-Barkeeper (Button unten rechts), der per Claude neue Rezepte anlegt – siehe unten
 - **Eigene Fotos** pro Rezept per Kamera/Upload – lokal auf dem Gerät gespeichert (IndexedDB)
 
 ## Live
@@ -46,6 +48,17 @@ Alle Rezepte liegen in [`data/recipes.json`](data/recipes.json). Ein Eintrag:
 | `tips[]` | Tipps auf dem Servier-Screen |
 
 Nach dem Ändern einfach neu laden – `recipes.json` wird immer zuerst frisch aus dem Netz geholt. Bei Änderungen an App-Dateien `VERSION` in `sw.js` hochzählen.
+
+## Mixxer – neue Drinks per Chat
+
+Unten rechts öffnet **Mixxer** einen Chat. Schreib einen Drink („Negroni“) oder eine Idee („etwas Fruchtiges mit Gin“) – Mixxer legt mit Claude ein vollständiges Rezept an (Glas, Eis, Zutaten, Schritte mit Timern, Garnitur, Tipps) und zeigt eine Vorschau. Mit „Zur MixBar hinzufügen“ landet es in der Übersicht (Badge „Mixxer“). Änderungswünsche („weniger süß“) einfach weiterschreiben.
+
+- **Einrichtung:** Beim ersten Öffnen den eigenen API-Schlüssel aus der [Claude Console](https://console.anthropic.com/settings/keys) eintragen. Die Nutzung wird über dein Anthropic-Konto abgerechnet.
+- **Datenschutz:** Schlüssel und Mixxer-Rezepte werden nur lokal auf dem Gerät gespeichert. Anfragen gehen direkt vom Gerät an die Anthropic-API (Modell `claude-opus-5-5`), es gibt keinen eigenen Server.
+- **Löschen:** über „Auswahl“ (Papierkorb neben Mixxer-Rezepten).
+- **Auf alle Geräte bringen:** Mixxer → Schlüssel-Symbol → „Als JSON kopieren“ und die Einträge in `data/recipes.json` einfügen.
+- Claude liefert Rezepte über ein Werkzeug (`add_recipe`, striktes JSON-Schema); die App prüft jedes Rezept (Platzhalter, Mengen, Glas, Farben) und lässt Claude bei Fehlern automatisch korrigieren. Amerikanische oz-Angaben werden in cl umgerechnet.
+- Das Claude-SDK liegt gebündelt in `js/vendor/anthropic-sdk.mjs` (neu bauen: `npm run build:sdk`) und wird erst geladen, wenn Mixxer etwas sendet.
 
 ## Fotos
 
