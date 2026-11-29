@@ -1332,5 +1332,19 @@ init().catch((e) => {
 });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  // Neue Version übernommen → einmal neu laden, damit sie sofort zu sehen ist (nicht mitten im Mixen)
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return;
+    if (state.current) { toast('Neue Version verfügbar', { action: 'Neu laden', onAction: () => location.reload() }); return; }
+    reloading = true;
+    location.reload();
+  });
+  addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      // Home-Bildschirm-Apps laufen oft tagelang weiter: beim Zurückkehren nach Updates schauen
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    }).catch(() => {});
+  });
 }
