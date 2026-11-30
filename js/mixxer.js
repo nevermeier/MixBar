@@ -2,6 +2,7 @@
 // Läuft komplett im Browser: Der API-Schlüssel bleibt auf dem Gerät, Anfragen gehen direkt an Anthropic.
 
 import { GLASSES, GARNISH, INSIDE, TEXTURES, ICE, normArt } from './art-spec.js';
+import { inClaude } from './host.js';
 
 export const OZ_CL = 3; // Bar-Faustregel: 1 oz ≈ 3 cl, ½ oz ≈ 1,5 cl
 
@@ -302,7 +303,7 @@ export async function loadLocalSetup() {
 export function takeKeyFromHash() {
   const m = location.hash.match(/^#mixxer-key=([^&]*)/);
   if (!m) return null;
-  history.replaceState(null, '', location.pathname + location.search);
+  try { history.replaceState(null, '', location.pathname + location.search); } catch { /* eingebettet */ }
   let key = '';
   try { key = decodeURIComponent(m[1]).trim(); } catch { /* ungültig */ }
   return KEY_RE.test(key) ? key : '';
@@ -389,12 +390,26 @@ export function initMixxer(app) {
     return el;
   };
 
-  const mode = () => store.get('mixxerMode', null) || (store.get('mixxerKey', '') ? 'api' : 'chat');
+  // Arbeitsweisen: in claude.ai „direct“ (Claude über das eigene Konto) oder „chat“ (kopieren);
+  // sonst „chat“ oder „api“ (eigener Schlüssel – in claude.ai blockiert die Seite fremde Server).
+  let sampleFn = null;
+  const modes = () => (inClaude() ? (sampleFn ? ['direct', 'chat'] : ['chat']) : ['chat', 'api']);
+  const mode = () => {
+    const m = store.get('mixxerMode', null);
+    if (modes().includes(m)) return m;
+    if (sampleFn) return 'direct';
+    return store.get('mixxerKey', '') && !inClaude() ? 'api' : 'chat';
+  };
+  Promise.resolve(app.sample).then((fn) => {
+    sampleFn = typeof fn === 'function' ? fn : null;
+    if (sampleFn && !root.hidden && !busy && !turns.length) greet(); // Begrüßung passend zur neuen Möglichkeit
+  }).catch(() => {});
 
   function greet() {
     body.innerHTML = '';
     bubble('bot', 'Hi, ich bin <b>Mixxer</b>. Nenn mir einen Drink oder beschreib, worauf du Lust hast – ich lege das Rezept für deine MixBar an, mit Schritten, Timer und passendem Bild.');
-    if (mode() === 'chat') bubble('bot', 'Ohne Zusatzkosten über deine <b>Claude-App</b>: Ich schreibe dir die Anfrage, du schickst sie in Claude und fügst die Antwort hier ein.', 'muted');
+    if (mode() === 'direct') bubble('bot', 'Ich frage Claude direkt über dein Claude-Konto – ohne Schlüssel, ohne Zusatzkosten. Beim ersten Mal fragt Claude einmal, ob MixBar das darf.', 'muted');
+    else if (mode() === 'chat') bubble('bot', 'Ohne Zusatzkosten über deine <b>Claude-App</b>: Ich schreibe dir die Anfrage, du schickst sie in Claude und fügst die Antwort hier ein.', 'muted');
     else if (!store.get('mixxerKey', '')) bubble('bot', 'Beim ersten Mal frage ich nach deinem Claude-API-Schlüssel – danach geht’s direkt los.', 'muted');
     const s = document.createElement('div');
     s.className = 'mx-suggest';
@@ -410,12 +425,13 @@ export function initMixxer(app) {
       <div class="mx-settings">
         <h3>Wie soll Mixxer arbeiten?</h3>
         <div class="seg mx-seg" role="tablist" aria-label="Arbeitsweise">
-          <button type="button" role="tab" data-mxmode="chat" aria-selected="${mode() === 'chat'}">Über Claude-App</button>
-          <button type="button" role="tab" data-mxmode="api" aria-selected="${mode() === 'api'}">Mit API-Schlüssel</button>
+          ${modes().map((m) => `<button type="button" role="tab" data-mxmode="${m}" aria-selected="${mode() === m}">${{ direct: 'Direkt mit Claude', chat: 'Über Claude-App', api: 'Mit API-Schlüssel' }[m]}</button>`).join('')}
         </div>
+        ${mode() === 'direct' ? `<p><b>Ohne Zusatzkosten und ohne Kopieren.</b> MixBar läuft hier in claude.ai und fragt Claude über dein Konto. Die Anfragen zählen zu deinem normalen Claude-Kontingent.</p>
+        <p class="mx-fine">Eigene Rezepte werden hier in deinem privaten Speicher abgelegt und sind auf all deinen Geräten da, auf denen du diese Seite öffnest.</p>` : ''}
         ${mode() === 'chat' ? `<p><b>Ohne Zusatzkosten.</b> Mixxer schreibt die Anfrage, du schickst sie in der Claude-App (dein normales Konto) und fügst die Antwort wieder hier ein. Zwei Mal kopieren, fertig.</p>
-        <p class="mx-fine">Mit API-Schlüssel geht es automatisch in einem Schritt, kostet aber ein paar Cent pro Rezept über ein Anthropic-Konto.</p>` : ''}
-        <div ${mode() === 'chat' ? 'hidden' : ''}>
+        <p class="mx-fine">${inClaude() ? 'Bequemer: „Direkt mit Claude“ – erlaubt Claude für diese Seite, falls die Option fehlt.' : 'Mit API-Schlüssel geht es automatisch in einem Schritt, kostet aber ein paar Cent pro Rezept über ein Anthropic-Konto. Ganz ohne Kopieren und ohne Kosten: MixBar in claude.ai öffnen.'}</p>` : ''}
+        <div ${mode() !== 'api' ? 'hidden' : ''}>
         <h3>Claude verbinden</h3>
         ${reason ? `<p class="${waiting && !key ? 'mx-info' : 'mx-warn'}">${app.esc(reason)}</p>` : ''}
         <p>Mixxer nutzt Claude über deinen eigenen API-Schlüssel. Du bekommst ihn in der Claude Console unter <b>Settings → API Keys</b>. Die Nutzung wird über dein Anthropic-Konto abgerechnet.</p>
@@ -627,9 +643,65 @@ export function initMixxer(app) {
     type: 'tool_result', tool_use_id: r.id, content: r.text(), ...(r.isError ? { is_error: true } : {}),
   }));
 
+  /* In claude.ai: Claude direkt über das Konto des Nutzers fragen */
+  let turns = [];
+  let ctl = null;
+  const DIRECT_ERR = {
+    not_granted: 'MixBar darf Claude hier nicht fragen. Du kannst stattdessen den Weg „Über Claude-App“ nutzen (Einstellungen).',
+    sampling_disabled: 'Claude ist für dieses Konto hier nicht verfügbar. Nutze den Weg „Über Claude-App“ (Einstellungen).',
+    rate_limited: 'Gerade zu viele Anfragen oder dein Claude-Kontingent ist erreicht. Versuch es etwas später noch einmal.',
+    session_expired: 'Bitte bei Claude neu anmelden und es dann noch einmal versuchen.',
+    refused: 'Dabei kann Claude nicht helfen. Frag gern nach einem anderen Drink.',
+    invalid_json: 'Claudes Antwort war kein vollständiges Rezept. Schick die Nachricht bitte noch einmal.',
+    empty_completion: 'Claude hat nichts geantwortet. Formuliere den Wunsch etwas einfacher.',
+    cancelled: 'Abgebrochen.',
+  };
+  async function sendDirect(msg, { correction = false } = {}) {
+    busy = true;
+    body.querySelector('.mx-suggest')?.remove();
+    if (!correction) bubble('me', app.esc(msg).replace(/\n/g, '<br>'));
+    input.value = '';
+    autosize();
+    const content = correction ? msg
+      : turns.length ? `${msg}\n\nAntworte wieder nur mit dem vollständigen, geänderten Rezept als JSON nach demselben Schema.`
+      : chatPrompt(msg, app.recipes());
+    turns.push({ role: 'user', content });
+    if (turns.length > 9) turns = [turns[0], ...turns.slice(-8)]; // Anweisung behalten, alten Verlauf kürzen
+    ctl = new AbortController();
+    const typing = bubble('bot', '<span class="dots"><i></i><i></i><i></i></span> <button type="button" class="link mx-stop" data-mx="stop">Abbrechen</button>', 'typing');
+    try {
+      const data = await sampleFn.json(turns, { signal: ctl.signal, cache: false });
+      turns.push({ role: 'assistant', content: JSON.stringify(data) });
+      const recipe0 = data && typeof data === 'object' && data.input && !data.name ? data.input : data;
+      const { recipe, errors } = normalizeRecipe(recipe0, { existingIds: app.recipes().map((r) => r.id), collections: app.collections() });
+      if (recipe) { previewCard(recipe); app.haptic(10); return; }
+      bubble('bot', `Das Rezept war noch nicht ganz sauber (${app.esc(errors.join('; '))}).`, 'muted');
+      const b = document.createElement('div');
+      b.className = 'mx-row';
+      b.innerHTML = '<button type="button" class="btn ghost" data-mx="fix">Von Claude korrigieren lassen</button>';
+      b.dataset.fix = `Das Rezept-JSON war nicht gültig: ${errors.join('; ')}. Bitte schick das vollständige, korrigierte Rezept als JSON nach demselben Schema.`;
+      body.appendChild(b);
+      scrollDown();
+    } catch (e) {
+      turns.pop();
+      const code = e?.code || 'upstream_error';
+      bubble('bot', app.esc(DIRECT_ERR[code] || 'Die Verbindung zu Claude wurde unterbrochen. Bitte noch einmal versuchen.'), 'muted');
+      if (code === 'not_granted' || code === 'sampling_disabled' || code === 'capability_disabled' || code === 'not_declared') sampleFn = null;
+    } finally {
+      typing.remove();
+      busy = false;
+      ctl = null;
+    }
+  }
+
   async function send(msg) {
     msg = msg.trim();
     if (!msg || busy) return;
+    if (mode() === 'direct') {
+      if (/```|^\s*\{/.test(msg)) { input.value = ''; autosize(); importAnswer(msg); return; }
+      sendDirect(msg);
+      return;
+    }
     if (mode() === 'chat') {
       // Eingefügte Claude-Antwort direkt übernehmen
       if (/```|^\s*\{/.test(msg)) { input.value = ''; autosize(); importAnswer(msg); return; }
@@ -697,7 +769,7 @@ export function initMixxer(app) {
     const a = b.dataset.mx;
     if (a === 'close') close();
     if (a === 'settings') showSettings();
-    if (a === 'back') { waiting = ''; greet(); history = []; pending = []; }
+    if (a === 'back') { turns = []; waiting = ''; greet(); history = []; pending = []; }
     if (a === 'save-key') {
       let v = root.querySelector('#mxKey').value.trim();
       const fromLink = v.match(/#mixxer-key=([^&\s]+)/); // auch ein kompletter Einrichtungs-Link darf eingefügt werden
@@ -713,6 +785,8 @@ export function initMixxer(app) {
       if (waiting) { const m = waiting; waiting = ''; send(m); }
     }
     if (a === 'forget-key') { store.del('mixxerKey'); store.del('mixxerKeyLocal'); client = null; showSettings(); app.toast('Schlüssel entfernt'); }
+    if (a === 'stop') { ctl?.abort(); return; }
+    if (a === 'fix') { const t = b.closest('.mx-row').dataset.fix; b.closest('.mx-row').remove(); sendDirect(t, { correction: true }); return; }
     if (a === 'copy-prompt') {
       copyText(lastPrompt, 'Anfrage kopiert – jetzt in Claude einfügen').then((ok) => {
         if (ok) return;

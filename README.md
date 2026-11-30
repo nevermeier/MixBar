@@ -83,6 +83,15 @@ Unten rechts öffnet **Mixxer** einen Chat. Schreib einen Drink („Negroni“) 
 - Empfehlung: in der Claude Console einen eigenen Schlüssel nur für MixBar mit Ausgabenlimit anlegen. QR-Code nicht fotografieren oder teilen.
 - iOS trennt teilweise den Speicher von Safari und Home-Bildschirm-App. Fragt Mixxer in der Home-Bildschirm-App trotzdem nach dem Schlüssel: auf dem Rechner „Link kopieren“, per AirDrop/Universal Clipboard aufs iPad und den kompletten Link dort ins Schlüsselfeld einfügen.
 
+## MixBar in claude.ai (Artifact)
+
+Dieselbe App gibt es auch als Artifact in claude.ai: Dort fragt **Mixxer Claude direkt über dein Claude-Konto** – ohne API-Schlüssel, ohne Kopieren, ohne Zusatzkosten (zählt zum normalen Claude-Kontingent; beim ersten Mal fragt claude.ai einmal um Erlaubnis). Eigene Rezepte liegen dort im privaten Speicher des Artifacts und sind auf allen Geräten gleich.
+
+- Bauen: `npm run build:artifact` → `_artifact/index.html` (CSS und JS eingebettet) + `_artifact/data/recipes.json`
+- Veröffentlichen/aktualisieren: mit Claude Code als Artifact veröffentlichen (Fähigkeiten `sample`, `db`, `user`)
+- Unterschiede: kein Offline-Modus und kein API-Schlüssel (die Artifact-Sandbox erlaubt keinen Service Worker und keine fremden Server); Mixxer hat dort „Direkt mit Claude“ und als Ausweichweg „Über Claude-App“
+- Die App erkennt selbst, wo sie läuft (`js/host.js`); `tests/artifact.test.mjs` prüft die gebaute Seite mit nachgebildeter claude.ai-Umgebung
+
 ## Fotos
 
 Ohne Foto zeichnet die App eine Illustration aus den Rezeptdaten (Glas, Eis, Flüssigkeit, Zutaten im Glas, Garnituren). Fotos werden pro Rezept über `image` eingetragen – Bildsprache, Shot-Liste und fertige Prompts für alle Rezepte stehen in [`docs/BILDER.md`](docs/BILDER.md). Am besten die Datei nach `img/` legen, dann ist sie auch offline verfügbar. Ein eigenes Foto, das im Mix-Modus über „Eigenes Foto“ aufgenommen wird, ersetzt das Standardbild nur auf dem jeweiligen Gerät.

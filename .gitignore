@@ -5,3 +5,5 @@ test-results/
 # Lokale Geheimnisse (Mixxer-Schlüssel) – niemals committen
 .env
 .env.*
+_artifact/
+_artifact-test/
