@@ -2,6 +2,7 @@ import { drinkArt, glassIcon } from './art.js';
 import { loadAllPhotos, savePhoto, deletePhoto, resizeImage } from './photos.js';
 import { initMixxer, OZ_CL, loadLocalSetup, takeKeyFromHash, saveKey } from './mixxer.js';
 import { planCups, cupCombos, nearestCombo } from './cups.js';
+import { inClaude, capability, safeHistory } from './host.js';
 
 /* ───────────────────────── Helpers ───────────────────────── */
 
@@ -402,6 +403,46 @@ function setView(v) {
 /* ── Eigene Rezepte (von Mixxer) ── */
 function saveCustom() {
   store.set('customRecipes', state.recipes.filter((r) => r.custom));
+  syncCloud();
+}
+
+/* ── In claude.ai: eigene Rezepte im privaten Speicher des Nutzers (alle Geräte) ── */
+const cloud = { col: null, known: new Map() }; // known: id → JSON des zuletzt gespeicherten Stands
+const cloudDoc = (id) => cloud.col.doc(`r-${id}`);
+async function initCloud() {
+  const [db, user] = await Promise.all([capability('db'), capability('user')]);
+  const uid = await Promise.resolve(user?.id?.()).catch(() => null);
+  if (!db || !uid) return;
+  const col = db.collection(`data/users/${uid}`);
+  const snap = await Promise.race([col.get(), new Promise((_, no) => { setTimeout(() => no(new Error('timeout')), 10000); })]).catch(() => null);
+  if (!snap) return;
+  const builtin = new Set(state.recipes.filter((r) => !r.custom).map((r) => r.id));
+  let added = 0;
+  for (const d of snap.docs) {
+    const r = d.data()?.recipe;
+    if (!r?.id || builtin.has(r.id)) continue;
+    cloud.known.set(r.id, JSON.stringify(r));
+    if (!byId(r.id)) { state.recipes.push({ ...r, custom: true }); added++; }
+  }
+  cloud.col = col;
+  store.set('customRecipes', state.recipes.filter((r) => r.custom));
+  syncCloud(); // Rezepte, die bisher nur auf diesem Gerät lagen, hochladen
+  if (added) { rerender(); toast(`${added} eigene ${added === 1 ? 'Rezept' : 'Rezepte'} von deinen anderen Geräten`); }
+}
+let cloudBusy = Promise.resolve();
+function syncCloud() {
+  if (!cloud.col) return;
+  const mine = new Map(state.recipes.filter((r) => r.custom).map((r) => [r.id, r]));
+  const jobs = [];
+  for (const [id, r] of mine) {
+    const json = JSON.stringify(r);
+    if (cloud.known.get(id) !== json) { cloud.known.set(id, json); jobs.push(() => cloudDoc(id).set({ recipe: r, savedAt: Date.now() })); }
+  }
+  for (const id of [...cloud.known.keys()]) {
+    if (!mine.has(id)) { cloud.known.delete(id); jobs.push(() => cloudDoc(id).delete()); }
+  }
+  // nacheinander schreiben (eine Schreiboperation pro Dokument zur Zeit)
+  cloudBusy = cloudBusy.then(async () => { for (const j of jobs) await j().catch(() => {}); });
 }
 function addCustomRecipe(recipe, replaceId) {
   if (replaceId && byId(replaceId)?.custom) {
@@ -777,7 +818,7 @@ async function openDetail(id, { push = true } = {}) {
   });
   $$('[style*="view-transition-name"]', d).forEach((el) => { el.style.viewTransitionName = ''; });
   if (!usesVT && !reducedMotion()) d.animate([{ opacity: 0, transform: 'translateY(24px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
-  if (push) { history.pushState({ detail: id }, '', `#${id}`); state.pushed = true; }
+  if (push && safeHistory(() => history.pushState({ detail: id }, '', `#${id}`))) state.pushed = true;
   d.dataset.ready = '1';
   $('[data-act="close"]', d)?.focus({ preventScroll: true });
   requestWake();
@@ -794,7 +835,7 @@ async function doClose() {
   state.current = null;
   state.pushed = false;
   // Anker aus der URL entfernen, damit ein Neuladen nicht wieder das Rezept öffnet
-  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  if (location.hash) safeHistory(() => history.replaceState(null, '', location.pathname + location.search));
   delete $('#detail').dataset.ready;
   resetTimer();
   releaseWake();
@@ -1314,12 +1355,14 @@ async function init() {
     add: addCustomRecipe,
     open: (id) => openDetail(id),
     esc, toast, haptic, drinkArt, amountText,
+    sample: capability('sample'),
   });
   rerender();
+  if (inClaude()) initCloud().catch(() => {});
   offerLinkKey(fromLink);
   const id = location.hash.slice(1);
   if (id && byId(id)) {
-    history.replaceState(null, '', location.pathname + location.search);
+    safeHistory(() => history.replaceState(null, '', location.pathname + location.search));
     openDetail(id);
   }
 }
@@ -1331,7 +1374,7 @@ init().catch((e) => {
   g.innerHTML = '<div class="load-error"><p>Rezepte konnten nicht geladen werden.</p><button class="sheet-btn" data-act="retry">Erneut versuchen</button></div>';
 });
 
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+if ('serviceWorker' in navigator && location.protocol !== 'file:' && !inClaude()) {
   // Neue Version übernommen → einmal neu laden, damit sie sofort zu sehen ist (nicht mitten im Mixen)
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
