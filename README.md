@@ -55,10 +55,11 @@ Nach dem Ändern einfach neu laden – `recipes.json` wird immer zuerst frisch a
 
 Unten rechts öffnet **Mixxer** einen Chat. Schreib einen Drink („Negroni“) oder eine Idee („etwas Fruchtiges mit Gin“) – Mixxer legt mit Claude ein vollständiges Rezept an (Glas, Eis, Zutaten, Schritte mit Timern, Garnitur, Tipps) und zeigt eine Vorschau. Mit „Zur MixBar hinzufügen“ landet es in der Übersicht (Badge „Mixxer“). Änderungswünsche („weniger süß“) einfach weiterschreiben.
 
-- **Einrichtung:** Mixxer zeigt zuerst Beispiele; beim ersten Senden fragt er nach dem eigenen API-Schlüssel aus der [Claude Console](https://console.anthropic.com/settings/keys) und schickt die Nachricht danach automatisch ab. Die Nutzung wird über dein Anthropic-Konto abgerechnet.
+- **Ohne Zusatzkosten (Standard):** Mixxer schreibt die Anfrage – „Anfrage kopieren“, in der Claude-App (claude.ai, dein normales Konto) einfügen und senden, Claudes Antwort kopieren und in Mixxer einfügen → „Rezept übernehmen“. Die App prüft das Rezept genauso wie beim API-Weg; bei Fehlern gibt es eine Korrektur-Anfrage zum Kopieren. Die Antwort kann auch direkt ins Chatfeld eingefügt werden.
+- **Automatisch mit API-Schlüssel (optional):** in Mixxer → Einstellungen → „Mit API-Schlüssel“. Beim ersten Senden fragt Mixxer nach dem eigenen API-Schlüssel aus der [Claude Console](https://console.anthropic.com/settings/keys) und schickt die Nachricht danach automatisch ab. Die Nutzung wird über dein Anthropic-Konto abgerechnet.
 - **Datenschutz:** Schlüssel und Mixxer-Rezepte werden nur lokal auf dem Gerät gespeichert. Anfragen gehen direkt vom Gerät an die Anthropic-API (Modell `claude-opus-5-5`), es gibt keinen eigenen Server.
 - **Löschen:** über „Meine Bar“ → Drinks (Papierkorb neben Mixxer-Rezepten, mit „Rückgängig“).
-- **Auf alle Geräte bringen:** Mixxer → Schlüssel-Symbol → „Als JSON kopieren“ und die Einträge in `data/recipes.json` einfügen.
+- **Auf alle Geräte bringen:** Mixxer → Einstellungen → „Als JSON kopieren“ und die Einträge in `data/recipes.json` einfügen.
 - Claude liefert Rezepte über ein Werkzeug (`add_recipe`, striktes JSON-Schema); die App prüft jedes Rezept (Platzhalter, Mengen, Glas, Farben) und lässt Claude bei Fehlern automatisch korrigieren. Amerikanische oz-Angaben werden in cl umgerechnet. Claude beschreibt auch das Bild (Garnituren, Zutaten im Glas, Optik), damit die Illustration zum Rezept passt.
 - Das Claude-SDK liegt gebündelt in `js/vendor/anthropic-sdk.mjs` (neu bauen: `npm run build:sdk`) und wird erst geladen, wenn Mixxer etwas sendet.
 
@@ -70,7 +71,7 @@ Unten rechts öffnet **Mixxer** einen Chat. Schreib einen Drink („Negroni“) 
    MIXXER_KEY=sk-ant-…
    ```
 2. `npm start` → auf `http://localhost:8000` ist Mixxer sofort verbunden.
-3. **iPad/iPhone:** auf dem Rechner Mixxer → Schlüssel-Symbol → **„QR-Code anzeigen“**, mit der Kamera des iPads scannen, in Safari **„Verbinden“** bestätigen. Danach „Teilen → Zum Home-Bildschirm“.
+3. **iPad/iPhone:** auf dem Rechner Mixxer → Einstellungen → **„QR-Code anzeigen“**, mit der Kamera des iPads scannen, in Safari **„Verbinden“** bestätigen. Danach „Teilen → Zum Home-Bildschirm“.
    - **Online-Version (empfohlen):** öffnet die App über HTTPS – mit Offline-Modus und „Display bleibt an“. Funktioniert, sobald dieser Stand auf `main` veröffentlicht ist.
    - **WLAN:** mit `npm run lan` statt `npm start` erscheint zusätzlich ein Link ins lokale Netz (beide Geräte im selben WLAN). Browser erlauben Offline-Modus und Wake Lock nur über HTTPS – lokal im WLAN fehlen diese beiden.
 

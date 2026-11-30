@@ -456,6 +456,11 @@ test('Mixxer: Schlüssel einrichten, Rezept per Chat anlegen, hinzufügen, öffn
   // Erst zeigt Mixxer, was er kann – nach dem Schlüssel fragt er beim ersten Senden
   await page.click('#mixxerFab');
   await page.waitForSelector('[data-suggest="Negroni"]');
+  // Arbeitsweise „Mit API-Schlüssel“ wählen (Standard ist die kostenlose Claude-App)
+  await page.click('[data-mx="settings"]');
+  await page.click('[data-mxmode="api"]');
+  await page.click('[data-mx="back"]');
+  await page.waitForSelector('[data-suggest="Negroni"]');
   assert.equal(await page.$('#mxKey'), null);
   await page.fill('#mxText', 'Mach mir einen Negroni');
   await page.keyboard.press('Enter');
@@ -628,6 +633,46 @@ test('Cups: alles in den eigenen Messbechern (1,5 / 3 cl), einstellbar und propo
   await page.reload();
   await page.waitForSelector('.card');
   assert.deepEqual(await amts('sarti-spritz'), ['2× 1 oz', '3× 1 oz', '1 Schuss'], 'bleibt gespeichert');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Mixxer ohne API-Kosten: Anfrage für die Claude-App kopieren, Antwort einfügen, Rezept übernehmen', async () => {
+  const { ctx, page, errors } = await open();
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+  let apiCalls = 0;
+  await page.route('https://api.anthropic.com/**', (r) => { apiCalls++; return r.abort(); });
+  await page.click('#mixxerFab');
+  await page.waitForSelector('[data-suggest="Negroni"]');
+  assert.match(await page.textContent('#mxBody'), /Ohne Zusatzkosten/);
+  await page.click('[data-suggest="Negroni"]');
+  await page.waitForSelector('.mx-handoff');
+  assert.equal(await page.getAttribute('.mx-handoff a', 'href'), 'https://claude.ai/new');
+  await page.click('[data-mx="copy-prompt"]');
+  const prompt = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(prompt, /Lege dieses Rezept an: Negroni/);
+  assert.match(prompt, /"variationOf"/);
+  assert.match(prompt, /sarti-spritz/);
+
+  // Kaputte Antwort → verständlicher Hinweis
+  await page.fill('.mx-paste', 'Hier ist dein Rezept: { "name": "Negroni", ');
+  await page.click('[data-mx="import"]');
+  await page.waitForSelector('.mx-msg.bot.muted >> text=fehlerhaft');
+
+  // Antwort, wie Claude sie schreibt: Text + json-Codeblock
+  const answer = 'Gern!\n```json\n' + JSON.stringify(NEGRONI, null, 2) + '\n```\nProst!';
+  await page.fill('.mx-paste', answer);
+  await page.click('[data-mx="import"]');
+  await page.waitForSelector('.mx-recipe');
+  assert.match(await page.textContent('.mx-recipe'), /3 cl\s*Gin/);
+  await page.click('.mx-add');
+  assert.ok(await page.$('.card[data-id="negroni"]'), 'Rezept in der Übersicht');
+
+  // Antwort direkt ins Eingabefeld einfügen geht auch
+  await page.fill('#mxText', '```json\n' + JSON.stringify({ ...NEGRONI, name: 'Negroni Sbagliato' }) + '\n```');
+  await page.click('.mx-send');
+  await page.waitForSelector('.mx-recipe >> text=Negroni Sbagliato');
+  assert.equal(apiCalls, 0, 'keine API-Anfrage');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

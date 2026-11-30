@@ -1,7 +1,7 @@
 // Unit-Tests für die Rezeptprüfung von Mixxer (ohne Browser, ohne API).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeRecipe, slugify, RECIPE_TOOL, OZ_CL } from '../js/mixxer.js';
+import { normalizeRecipe, slugify, RECIPE_TOOL, OZ_CL, chatPrompt, extractRecipeJson } from '../js/mixxer.js';
 import { NEGRONI } from './fixtures.mjs';
 
 
@@ -66,4 +66,17 @@ test('Werkzeug-Schema ist strikt (additionalProperties false, alle Felder requir
   };
   assert.equal(RECIPE_TOOL.strict, true);
   walk(RECIPE_TOOL.input_schema, 'input');
+});
+
+test('Claude-App-Weg: Anfrage enthält Wunsch, Schema und Regeln; Antwort wird erkannt', () => {
+  const p = chatPrompt('Whiskey Sour', [{ id: 'mojito', name: 'Mojito', category: 'Highball' }]);
+  assert.match(p, /Whiskey Sour/);
+  assert.match(p, /"additionalProperties":false/);
+  assert.match(p, /1 oz = 3 cl/);
+  assert.match(p, /mojito \(Mojito\)/);
+  assert.equal(extractRecipeJson('Klar!\n```json\n{"name":"X"}\n```').data.name, 'X');
+  assert.equal(extractRecipeJson('{"name":"Y"}').data.name, 'Y');
+  assert.equal(extractRecipeJson('{"type":"tool_use","input":{"name":"Z"}}').data.name, 'Z');
+  assert.match(extractRecipeJson('nur Text').error, /Keine Antwort/);
+  assert.match(extractRecipeJson('{ kaputt').error, /fehlerhaft/);
 });
