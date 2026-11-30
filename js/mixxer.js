@@ -125,6 +125,45 @@ Bereits in der MixBar vorhandene Rezepte (id: Name):
 ${list}`;
 }
 
+/* ───────────────────────── Ohne API: Anfrage für die Claude-App ───────────────────────── */
+
+/**
+ * Anfrage, die man in der Claude-App (claude.ai, Abo oder kostenlos) einfügt.
+ * Claude antwortet mit einem JSON-Rezept, das man wieder in MixBar einfügt – keine API-Kosten.
+ */
+export function chatPrompt(wish, recipes) {
+  const rules = systemPrompt(recipes)
+    .split('Regeln für Rezepte:')[1]
+    .split('Antworte im Chat knapp')[0]
+    .trim();
+  const list = recipes.map((r) => `${r.id} (${r.name})`).join(', ');
+  return `Du bist Barkeeper für meine Cocktail-App „MixBar“. Lege dieses Rezept an: ${wish}
+
+Antworte nur mit einem einzigen JSON-Objekt in einem \`\`\`json-Codeblock, ohne weiteren Text davor oder danach. Das JSON muss genau diesem JSON-Schema entsprechen (alle Felder angeben, null wo nichts passt):
+${JSON.stringify(RECIPE_TOOL.input_schema)}
+
+Regeln:
+${rules}
+
+Vorhandene Rezept-IDs (nur für variationOf): ${list}`;
+}
+
+/** JSON-Rezept aus einer eingefügten Claude-Antwort holen (Codeblock oder nacktes JSON). */
+export function extractRecipeJson(text) {
+  const t = String(text || '');
+  const block = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const start = t.indexOf('{');
+  const end = t.lastIndexOf('}');
+  const raw = block ? block[1] : start < 0 ? '' : t.slice(start, end > start ? end + 1 : undefined); // abgeschnitten → trotzdem versuchen
+  if (!raw.trim()) return { data: null, error: 'Keine Antwort mit Rezept gefunden.' };
+  try {
+    const data = JSON.parse(raw);
+    return { data: data?.input && !data.name ? data.input : data, error: null };
+  } catch (e) {
+    return { data: null, error: `Das JSON ist unvollständig oder fehlerhaft (${e.message}). Am besten die komplette Antwort kopieren.` };
+  }
+}
+
 /* ───────────────────────── Rezept prüfen & normalisieren ───────────────────────── */
 
 export function slugify(s) {
@@ -272,6 +311,7 @@ export function takeKeyFromHash() {
 export function saveKey(key) {
   store.set('mixxerKey', key);
   store.set('mixxerKeyLocal', false);
+  store.set('mixxerMode', 'api');
 }
 
 /** Ziele für den QR-Code: online (HTTPS, mit Offline-Modus) und – bei npm run lan – lokal im WLAN. */
@@ -290,6 +330,7 @@ const SUGGESTIONS = ['Negroni', 'Whiskey Sour', 'Aperol Spritz', 'Etwas Fruchtig
 const ICON = {
   spark: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z"/></svg>',
   close: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  sliders: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10m4 0h2M4 17h4m4 0h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
   key: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9m-4 4 3 3m-6 0 2 2"/></svg>',
   send: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13m-6-6 6 6-6 6"/></svg>',
   trash: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
@@ -325,7 +366,7 @@ export function initMixxer(app) {
       <header class="mx-head">
         <div class="mx-avatar">${ICON.spark}</div>
         <div class="mx-title"><b>Mixxer</b><span>Dein Barkeeper für neue Rezepte</span></div>
-        <button class="icon-btn" data-mx="settings" aria-label="Einstellungen">${ICON.key}</button>
+        <button class="icon-btn" data-mx="settings" aria-label="Mixxer-Einstellungen">${ICON.sliders}</button>
         <button class="icon-btn" data-mx="close" aria-label="Schließen">${ICON.close}</button>
       </header>
       <div class="mx-body" id="mxBody"></div>
@@ -348,10 +389,13 @@ export function initMixxer(app) {
     return el;
   };
 
+  const mode = () => store.get('mixxerMode', null) || (store.get('mixxerKey', '') ? 'api' : 'chat');
+
   function greet() {
     body.innerHTML = '';
     bubble('bot', 'Hi, ich bin <b>Mixxer</b>. Nenn mir einen Drink oder beschreib, worauf du Lust hast – ich lege das Rezept für deine MixBar an, mit Schritten, Timer und passendem Bild.');
-    if (!store.get('mixxerKey', '')) bubble('bot', 'Beim ersten Mal frage ich nach deinem Claude-API-Schlüssel – danach geht’s direkt los.', 'muted');
+    if (mode() === 'chat') bubble('bot', 'Ohne Zusatzkosten über deine <b>Claude-App</b>: Ich schreibe dir die Anfrage, du schickst sie in Claude und fügst die Antwort hier ein.', 'muted');
+    else if (!store.get('mixxerKey', '')) bubble('bot', 'Beim ersten Mal frage ich nach deinem Claude-API-Schlüssel – danach geht’s direkt los.', 'muted');
     const s = document.createElement('div');
     s.className = 'mx-suggest';
     s.innerHTML = SUGGESTIONS.map((t) => `<button type="button" data-suggest="${app.esc(t)}">${app.esc(t)}</button>`).join('');
@@ -364,6 +408,14 @@ export function initMixxer(app) {
     const customCount = app.recipes().filter((r) => r.custom).length;
     body.innerHTML = `
       <div class="mx-settings">
+        <h3>Wie soll Mixxer arbeiten?</h3>
+        <div class="seg mx-seg" role="tablist" aria-label="Arbeitsweise">
+          <button type="button" role="tab" data-mxmode="chat" aria-selected="${mode() === 'chat'}">Über Claude-App</button>
+          <button type="button" role="tab" data-mxmode="api" aria-selected="${mode() === 'api'}">Mit API-Schlüssel</button>
+        </div>
+        ${mode() === 'chat' ? `<p><b>Ohne Zusatzkosten.</b> Mixxer schreibt die Anfrage, du schickst sie in der Claude-App (dein normales Konto) und fügst die Antwort wieder hier ein. Zwei Mal kopieren, fertig.</p>
+        <p class="mx-fine">Mit API-Schlüssel geht es automatisch in einem Schritt, kostet aber ein paar Cent pro Rezept über ein Anthropic-Konto.</p>` : ''}
+        <div ${mode() === 'chat' ? 'hidden' : ''}>
         <h3>Claude verbinden</h3>
         ${reason ? `<p class="${waiting && !key ? 'mx-info' : 'mx-warn'}">${app.esc(reason)}</p>` : ''}
         <p>Mixxer nutzt Claude über deinen eigenen API-Schlüssel. Du bekommst ihn in der Claude Console unter <b>Settings → API Keys</b>. Die Nutzung wird über dein Anthropic-Konto abgerechnet.</p>
@@ -379,13 +431,58 @@ export function initMixxer(app) {
         <p>Zeigt einen QR-Code. Mit der Kamera scannen, im Browser bestätigen – fertig, ohne den Schlüssel abzutippen.</p>
         <button type="button" class="btn ghost" data-mx="pair">QR-Code anzeigen</button>
         <div id="mxPair"></div>` : ''}
+        </div>
         <h3>Deine Mixxer-Rezepte</h3>
         <p>${customCount ? `${customCount} ${customCount === 1 ? 'Rezept' : 'Rezepte'} auf diesem Gerät.` : 'Noch keine eigenen Rezepte.'} Zum Löschen: „Meine Bar“ in der Übersicht.</p>
         ${customCount ? '<button type="button" class="btn ghost" data-mx="export">Als JSON kopieren</button><p class="mx-fine">Für <code>data/recipes.json</code> – dann sind sie auf allen Geräten.</p>' : ''}
         <button type="button" class="link" data-mx="back">Zurück zum Chat</button>
       </div>`;
     form.hidden = true;
-    setTimeout(() => root.querySelector('#mxKey')?.focus(), 50);
+    if (mode() === 'api') setTimeout(() => root.querySelector('#mxKey')?.focus(), 50);
+  }
+
+  /* Ohne API: Anfrage kopieren → in Claude schicken → Antwort einfügen */
+  let lastPrompt = '';
+  function handoff(msg) {
+    body.querySelector('.mx-suggest')?.remove();
+    bubble('me', app.esc(msg).replace(/\n/g, '<br>'));
+    input.value = '';
+    autosize();
+    lastPrompt = chatPrompt(msg, app.recipes());
+    const el = document.createElement('div');
+    el.className = 'mx-handoff';
+    el.innerHTML = `
+      <ol>
+        <li><span>Anfrage kopieren</span><button type="button" class="btn primary" data-mx="copy-prompt">Anfrage kopieren</button></li>
+        <li><span>In der Claude-App einfügen und senden</span><a class="btn ghost" href="https://claude.ai/new" target="_blank" rel="noopener">Claude öffnen</a></li>
+        <li><span>Claudes Antwort komplett kopieren und hier einfügen</span>
+          <textarea class="mx-paste" rows="3" placeholder="Antwort von Claude hier einfügen …" aria-label="Antwort von Claude"></textarea>
+          <button type="button" class="btn primary" data-mx="import">Rezept übernehmen</button></li>
+      </ol>
+      <details><summary>Anfrage ansehen</summary><textarea class="mx-prompt" readonly rows="6" aria-label="Anfrage an Claude">${app.esc(lastPrompt)}</textarea></details>`;
+    body.appendChild(el);
+    scrollDown();
+  }
+  function importAnswer(text, el) {
+    const { data, error } = extractRecipeJson(text);
+    if (!data) { bubble('bot', app.esc(error), 'muted'); return; }
+    const { recipe, errors } = normalizeRecipe(data, { existingIds: app.recipes().map((r) => r.id), collections: app.collections() });
+    if (!recipe) {
+      lastPrompt = `Das Rezept-JSON war nicht gültig: ${errors.join('; ')}. Bitte schick das vollständige, korrigierte JSON noch einmal – nur den json-Codeblock.`;
+      bubble('bot', `Da passt noch etwas nicht: ${app.esc(errors.join('; '))}. Kopier die Korrektur-Anfrage und schick sie in denselben Claude-Chat.`, 'muted');
+      const b = document.createElement('div');
+      b.className = 'mx-row';
+      b.innerHTML = '<button type="button" class="btn ghost" data-mx="copy-prompt">Korrektur-Anfrage kopieren</button>';
+      body.appendChild(b);
+      scrollDown();
+      return;
+    }
+    el?.remove();
+    previewCard(recipe);
+    app.haptic(10);
+  }
+  async function copyText(text, ok) {
+    try { await navigator.clipboard.writeText(text); app.toast(ok); return true; } catch { return false; }
   }
 
   let pairTarget = 0;
@@ -533,6 +630,12 @@ export function initMixxer(app) {
   async function send(msg) {
     msg = msg.trim();
     if (!msg || busy) return;
+    if (mode() === 'chat') {
+      // Eingefügte Claude-Antwort direkt übernehmen
+      if (/```|^\s*\{/.test(msg)) { input.value = ''; autosize(); importAnswer(msg); return; }
+      handoff(msg);
+      return;
+    }
     if (!store.get('mixxerKey', '')) {
       waiting = msg;
       showSettings(`Gleich gibt’s „${msg.length > 40 ? `${msg.slice(0, 40)}…` : msg}“ – vorher brauche ich einmalig deinen Claude-API-Schlüssel.`);
@@ -583,6 +686,8 @@ export function initMixxer(app) {
   fab.addEventListener('click', () => { app.haptic(8); open(); });
   root.addEventListener('click', (e) => {
     if (e.target === root) { close(); return; }
+    const md = e.target.closest('[data-mxmode]');
+    if (md) { store.set('mixxerMode', md.dataset.mxmode); showSettings(); return; }
     const pt = e.target.closest('[data-pair]');
     if (pt) { pairTarget = +pt.dataset.pair; showPair(); return; }
     const s = e.target.closest('[data-suggest]');
@@ -600,6 +705,7 @@ export function initMixxer(app) {
       if (!v) { app.toast('Bitte einen Schlüssel eingeben'); return; }
       if (!KEY_RE.test(v)) { app.toast('Das sieht nicht nach einem Claude-Schlüssel aus (sk-ant-…)'); return; }
       saveKey(v);
+      store.set('mixxerMode', 'api');
       client = null;
       history = []; pending = [];
       greet();
@@ -607,6 +713,20 @@ export function initMixxer(app) {
       if (waiting) { const m = waiting; waiting = ''; send(m); }
     }
     if (a === 'forget-key') { store.del('mixxerKey'); store.del('mixxerKeyLocal'); client = null; showSettings(); app.toast('Schlüssel entfernt'); }
+    if (a === 'copy-prompt') {
+      copyText(lastPrompt, 'Anfrage kopiert – jetzt in Claude einfügen').then((ok) => {
+        if (ok) return;
+        const d = body.querySelector('.mx-handoff details:last-of-type');
+        if (d) { d.open = true; d.querySelector('textarea').select(); }
+        app.toast('Bitte die Anfrage unten markieren und kopieren');
+      });
+    }
+    if (a === 'import') {
+      const h = b.closest('.mx-handoff');
+      const t = h.querySelector('.mx-paste').value;
+      if (!t.trim()) { app.toast('Erst Claudes Antwort einfügen'); return; }
+      importAnswer(t, h);
+    }
     if (a === 'pair') { pairTarget = 0; showPair(); }
     if (a === 'pair-hide') { const el = root.querySelector('#mxPair'); el.innerHTML = ''; delete el.dataset.link; }
     if (a === 'copy-link') {

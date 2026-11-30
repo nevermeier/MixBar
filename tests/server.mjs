@@ -97,7 +97,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log(`MixBar läuft auf http://localhost:${port}`);
     if (lan) {
       for (const a of lanAddresses()) console.log(`             im WLAN: http://${a}:${port}`);
-      console.log('iPad/iPhone verbinden: auf diesem Rechner Mixxer → Schlüssel-Symbol → „Anderes Gerät verbinden“.');
+      console.log('iPad/iPhone verbinden: auf diesem Rechner Mixxer → Einstellungen → „QR-Code anzeigen“.');
     }
     console.log(await readLocalKey() ? 'Mixxer-Schlüssel aus .env.local geladen (nur für localhost).' : 'Kein Mixxer-Schlüssel in .env.local – Mixxer fragt bei Bedarf.');
   });

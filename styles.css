@@ -750,6 +750,16 @@ body.detail-open .mixxer-fab, body.mixxer-open .mixxer-fab { opacity: 0; pointer
 .mx-warn { color: #FF8A80; }
 .mx-info { color: var(--amber); font-weight: 600; }
 .mx-pair { display: grid; gap: 12px; margin-top: 4px; }
+.mx-handoff { flex: none; align-self: stretch; padding: 14px 16px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line); display: grid; gap: 10px; animation: rise .35s var(--ease) both; }
+.mx-handoff ol { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 14px; }
+.mx-handoff li { counter-increment: step; display: grid; gap: 8px; }
+.mx-handoff li > span { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 16px; }
+.mx-handoff li > span::before { content: counter(step); width: 26px; height: 26px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--amber); color: var(--on-accent); font-size: 14px; font-weight: 700; }
+.mx-handoff .btn { height: 50px; font-size: 16px; text-decoration: none; color: inherit; }
+.mx-handoff .btn.primary { color: var(--on-accent); }
+.mx-handoff textarea { width: 100%; resize: vertical; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); color: var(--text); font: 500 15px/1.35 var(--sans); }
+.mx-handoff .mx-prompt { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
+.mx-handoff summary { color: var(--muted); font-size: var(--fs-sm); cursor: pointer; padding: 4px 0; }
 .mx-qr { justify-self: center; width: min(100%, 280px); padding: 10px; border-radius: 18px; background: #fff; }
 .mx-qr svg { display: block; width: 100%; height: auto; }
 .mx-seg { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
