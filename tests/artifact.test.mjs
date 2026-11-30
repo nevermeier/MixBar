@@ -102,6 +102,7 @@ test('Artifact: Mixxer fragt Claude direkt, eigene Rezepte kommen von anderen Ge
   // Löschen wird auch im Speicher gelöscht
   await page.click('[data-mx="close"]');
   await page.click('.manage-btn');
+  await page.click('[data-bartab="drinks"]');
   await page.click('[data-delete="boulevardier"]');
   await page.waitForFunction(() => window.__calls.some(([op, p]) => op === 'delete' && p === 'data/users/u1/r-boulevardier'));
   assert.deepEqual(errors, []);

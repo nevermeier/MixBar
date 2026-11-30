@@ -327,6 +327,8 @@ test('Getränkeauswahl: ausblenden wirkt auf Übersicht, Filter, Suche und Varia
   const chips = () => page.$$eval('.fchip', (c) => c.map((x) => x.textContent));
 
   await page.click('.manage-btn');
+
+  await page.click('[data-bartab="drinks"]');
   await page.waitForSelector('#sheet.open');
   assert.equal(await page.textContent('#selCount'), `${data.recipes.length} von ${data.recipes.length} sichtbar`);
 
@@ -356,6 +358,7 @@ test('Getränkeauswahl: ausblenden wirkt auf Übersicht, Filter, Suche und Varia
   // Aktiver Filter, dessen Drinks alle ausgeblendet werden, springt auf „Alle“
   await page.click('[data-filter="tag:ube"]');
   await page.click('.manage-btn');
+  await page.click('[data-bartab="drinks"]');
   for (const id of ['ube-espresso-martini', 'ube-colada', 'ube-white-russian']) await page.click(`[data-toggle="${id}"]`);
   await page.click('[data-sheet="done"]');
   await page.waitForSelector('#sheet', { state: 'hidden' });
@@ -370,6 +373,7 @@ test('Getränkeauswahl: ausblenden wirkt auf Übersicht, Filter, Suche und Varia
 
   // Alle aus → Leer-Zustand mit Link, Alle ein → alles wieder da
   await page.click('.manage-btn');
+  await page.click('[data-bartab="drinks"]');
   await page.click('[data-sel="none"]');
   await page.click('[data-sheet="done"]');
   await page.waitForSelector('#sheet', { state: 'hidden' });
@@ -379,10 +383,12 @@ test('Getränkeauswahl: ausblenden wirkt auf Übersicht, Filter, Suche und Varia
   await page.click('#toastAct');
   assert.equal((await ids()).length, data.recipes.length - 5);
   await page.click('.manage-btn');
+  await page.click('[data-bartab="drinks"]');
   await page.click('[data-sel="none"]');
   await page.click('[data-sheet="done"]');
   await page.waitForSelector('#sheet', { state: 'hidden' });
   await page.click('#empty [data-act="manage"]');
+  await page.click('[data-bartab="drinks"]');
   await page.click('[data-sel="all"]');
   await page.click('[data-sheet="done"]');
   await page.waitForSelector('#sheet', { state: 'hidden' });
@@ -515,6 +521,7 @@ test('Mixxer: Schlüssel einrichten, Rezept per Chat anlegen, hinzufügen, öffn
   await page.reload();
   await page.waitForSelector('.card[data-id="negroni"]');
   await page.click('.manage-btn');
+  await page.click('[data-bartab="drinks"]');
   await page.click('[data-delete="negroni"]');
   await page.waitForFunction(() => !document.querySelector('.card[data-id="negroni"]'));
   await page.click('#toastAct');
@@ -559,34 +566,80 @@ test('Favoriten, zuletzt gemixt, Filter zurücksetzen', async () => {
   await ctx.close();
 });
 
-test('Meine Bar: fehlende Zutaten markieren Drinks, „Jetzt mixbar“ filtert', async () => {
+test('Was kann ich mixen: Zutaten zu Hause auswählen, Ergebnis sofort, Filter und Einkaufsliste', async () => {
   const { ctx, page, errors } = await open();
   const ids = () => page.$$eval('.card', (c) => c.map((x) => x.dataset.id));
-  await page.click('.manage-btn');
-  await page.click('[data-bartab="ings"]');
+  // Vor der Auswahl: Einladung statt Filter, keine Hinweise auf Karten
+  assert.equal(await page.$('.card .miss'), null);
+  await page.click('[data-filter="setup"]');
+  await page.waitForSelector('#sheet.open');
+  assert.match(await page.textContent('#barResult'), /Noch nichts ausgewählt/);
+  // Das Sheet passt auf den Bildschirm: „Fertig“ ist sichtbar, die Liste scrollt innen
+  await page.waitForTimeout(400); // Einblend-Animation
+  const done = await (await page.$('[data-sheet="done"]')).boundingBox();
+  assert.ok(done.y + done.height <= 664, `Fertig liegt bei ${done.y + done.height}`);
+  // Gruppen und Suche
+  assert.ok((await page.$$eval('.sel-group h3', (h) => h.map((x) => x.textContent))).includes('Spirituosen'));
+  await page.fill('#ingSearch', 'wod');
+  assert.deepEqual(await page.$$eval('[data-ingname]:not([hidden])', (l) => l.map((x) => x.dataset.ingname)), ['wodka']);
+  await page.fill('#ingSearch', '');
+
+  // Wodka + Kaffeelikör → noch nichts, aber „Sahne“ würde 1 Drink freischalten
+  await page.click('[data-ing="wodka"]');
+  await page.click('[data-ing="kaffeelikör"]');
+  assert.match(await page.textContent('#barResult'), /0 Drinks kannst du mixen · bei 2 fehlt nur eine Zutat/);
+  assert.match(await page.textContent('[data-ing="sahne"]'), /\+1 mixbar/);
+  assert.ok(await page.$('[data-sheet="show-almost"]'), 'bei 0 mixbaren Drinks: „Fast mixbar“ anzeigen');
   await page.click('[data-ing="sahne"]');
-  assert.equal(await page.getAttribute('[data-ing="sahne"]', 'aria-checked'), 'false');
-  await page.click('[data-sheet="done"]');
+  assert.match(await page.textContent('#barResult'), /1 Drink kannst du mixen/);
+  await page.click('[data-sheet="show-can"]');
   await page.waitForSelector('#sheet', { state: 'hidden' });
-  assert.match(await page.textContent('.card[data-id="white-russian"] .miss'), /Fehlt: Sahne/);
-  await page.click('[data-filter="can"]');
+  assert.deepEqual(await ids(), ['white-russian']);
+  assert.match(await page.textContent('[data-filter="can"]'), /Kann ich mixen · 1/);
+  assert.match(await page.textContent('.card[data-id="white-russian"] .miss'), /Alles da/);
+
+  // „Fehlt 1“ zeigt, was mit einer Zutat mehr ginge
+  await page.click('[data-filter="almost"]');
   await page.waitForTimeout(400);
-  const list = await ids();
-  assert.ok(!list.includes('white-russian') && !list.includes('ube-white-russian') && list.includes('mojito'), list.join());
+  assert.deepEqual((await ids()).sort(), ['espresso-martini', 'ube-white-russian']);
+  assert.match(await page.textContent('.card[data-id="espresso-martini"] .miss'), /Fehlt: Espresso/);
+
+  // Bleibt gespeichert
+  await page.reload();
+  await page.waitForSelector('[data-filter="can"]');
+
+  // Mix-Modus: fehlende Zutat markiert, Einkaufsliste nennt sie
+  await page.click('[data-filter="all"]');
   await openRecipe(page, 'mojito');
+  assert.match(await page.textContent('[data-checklist]'), /fehlt in deiner Bar/);
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.evaluate(() => { delete Navigator.prototype.share; });
   await page.click('[data-act="shop"]');
   await page.waitForSelector('#toast.show');
-  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /Einkaufsliste – Mojito für 1 Drink[\s\S]*Weißer Rum/);
-  // Zutaten während der Schritte nachsehen
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /Einkaufsliste – Mojito für 1 Drink[\s\S]*Weißer Rum.*– fehlt/);
+  // Zutaten während der Schritte nachsehen, Escape schließt nur das Sheet
   await next(page); await next(page);
   await page.click('[data-act="ings"]');
   await page.waitForSelector('#sheet.open');
   assert.match(await page.textContent('.ing-sheet'), /Weißer Rum/);
   await page.keyboard.press('Escape');
   await page.waitForSelector('#sheet', { state: 'hidden' });
-  assert.equal(await page.isVisible('#detail'), true, 'Escape schließt nur das Sheet');
+  assert.equal(await page.isVisible('#detail'), true);
+  await page.click('[data-act="close"]');
+  await page.waitForSelector('#detail', { state: 'hidden' });
+
+  // Mixxer schlägt einen Drink mit meinen Zutaten vor
+  await page.click('#mixxerFab');
+  await page.waitForSelector('.mx-suggest .mine');
+  assert.match(await page.getAttribute('.mx-suggest .mine', 'data-suggest'), /Wodka, Kaffeelikör, Sahne|Kaffeelikör.*Sahne.*Wodka|Wodka/);
+  await page.click('[data-mx="close"]');
+
+  // Zurücksetzen → wieder alles ohne Filter, mit Rückgängig
+  await page.click('.manage-btn');
+  await page.click('[data-ingsel="reset"]');
+  assert.match(await page.textContent('#barResult'), /Noch nichts ausgewählt/);
+  await page.click('#toastAct');
+  assert.match(await page.textContent('#barResult'), /1 Drink kannst du mixen/);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
