@@ -413,7 +413,9 @@ export function initMixxer(app) {
     else if (!store.get('mixxerKey', '')) bubble('bot', 'Beim ersten Mal frage ich nach deinem Claude-API-Schlüssel – danach geht’s direkt los.', 'muted');
     const s = document.createElement('div');
     s.className = 'mx-suggest';
-    s.innerHTML = SUGGESTIONS.map((t) => `<button type="button" data-suggest="${app.esc(t)}">${app.esc(t)}</button>`).join('');
+    const extra = app.suggestions?.() || [];
+    s.innerHTML = [...extra, ...SUGGESTIONS.map((t) => ({ label: t, text: t }))]
+      .map((x) => `<button type="button" data-suggest="${app.esc(x.text)}"${x.text !== x.label ? ' class="mine"' : ''}>${app.esc(x.label)}</button>`).join('');
     body.appendChild(s);
     form.hidden = false;
   }

@@ -3,6 +3,7 @@ import { loadAllPhotos, savePhoto, deletePhoto, resizeImage } from './photos.js'
 import { initMixxer, OZ_CL, loadLocalSetup, takeKeyFromHash, saveKey } from './mixxer.js';
 import { planCups, cupCombos, nearestCombo } from './cups.js';
 import { inClaude, capability, safeHistory } from './host.js';
+import { ingKey, requiredIngs, allIngredients as barIngredients, missingFor as barMissing, barSummary } from './bar.js';
 
 /* ───────────────────────── Helpers ───────────────────────── */
 
@@ -144,7 +145,8 @@ const state = {
   checked: new Map(),
   pushed: false,
   hidden: new Set(store.get('hidden', [])), // ausgeblendete Getränke (pro Gerät)
-  missing: new Set(store.get('missing', [])), // Zutaten, die gerade fehlen
+  have: new Set(store.get('have', [])), // Zutaten, die zu Hause sind
+  barSet: store.get('barSet', false), // erst nach der ersten Auswahl wird gefiltert
   favs: new Set(store.get('favs', [])),
   recent: store.get('recent', []),
   units: ['cl', 'oz', 'cups'].includes(store.get('units', 'cl')) ? store.get('units', 'cl') : 'cl',
@@ -154,28 +156,17 @@ const state = {
     return { sizes: sizes.length ? sizes : [1.5, 3], unit: c?.unit === 'oz' ? 'oz' : 'cl' };
   })(),
   view: store.get('view', 'compact') === 'detail' ? 'detail' : 'compact',
-  barTab: 'drinks',
+  barTab: 'ings',
+  ingQuery: '',
 };
 const byId = (id) => state.recipes.find((r) => r.id === id);
 const isVisible = (r) => !state.hidden.has(r.id);
 const visibleRecipes = () => state.recipes.filter(isVisible);
 
-/* ── Meine Bar: Zutaten ── */
-const ingKey = (ing) => ing.name.trim().toLowerCase();
-const requiredIngs = (r) => r.ingredients.filter((i) => !i.garnish && !i.optional);
-const missingFor = (r) => requiredIngs(r).filter((i) => state.missing.has(ingKey(i)));
-function allIngredients() {
-  const map = new Map();
-  for (const r of state.recipes) {
-    for (const i of requiredIngs(r)) {
-      const k = ingKey(i);
-      const e = map.get(k) || { key: k, name: i.name, drinks: new Set() };
-      e.drinks.add(r.id);
-      map.set(k, e);
-    }
-  }
-  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, 'de'));
-}
+/* ── Meine Bar: Zutaten, die zu Hause sind ── */
+const missingFor = (r) => barMissing(r, state.have, state.barSet);
+const allIngredients = () => barIngredients(state.recipes);
+const isMissingIng = (ing) => state.barSet && !ing.garnish && !ing.optional && !state.have.has(ingKey(ing));
 
 /* ───────────────────────── Medien ───────────────────────── */
 
@@ -214,7 +205,8 @@ function matches(r) {
   if (f.startsWith('tag:') && !(r.tags || []).includes(f.slice(4))) return false;
   if (f === 'fav' && !state.favs.has(r.id)) return false;
   if (f === 'recent' && !state.recent.includes(r.id)) return false;
-  if (f === 'can' && missingFor(r).length) return false;
+  if (f === 'can' && (!state.barSet || missingFor(r).length)) return false;
+  if (f === 'almost' && (!state.barSet || missingFor(r).length !== 1)) return false;
   const q = state.query.trim().toLowerCase();
   if (!q) return true;
   const hay = [r.name, r.category, r.glass.name, r.method, ...r.ingredients.map((i) => i.name)].join(' ').toLowerCase();
@@ -248,7 +240,7 @@ function cardHTML(r, i) {
       <p class="eyebrow">${eyebrow}</p>
       <h2 class="name"><button class="card-link" data-go="${r.id}">${esc(r.name)}<span class="sr-only"> – Mix-Modus starten</span></button></h2>
       ${detail ? metaChips(r) : `<p class="card-sub">${esc(r.glass.name)} · ${esc(r.method)} · ${plural(ings.length, 'Zutat', 'Zutaten')}</p>`}
-      ${miss.length ? `<p class="miss">Fehlt: ${miss.map((x) => esc(x.name)).join(', ')}</p>` : ''}
+      ${miss.length ? `<p class="miss">Fehlt: ${miss.map((x) => esc(x.name)).join(', ')}</p>` : state.barSet ? '<p class="miss ok">Alles da</p>' : ''}
       ${detail ? `<ul class="ings">
         ${ings.map((x) => `<li><span class="amt">${amountText(x)}</span><span class="iname">${esc(x.name)}${x.note ? ` <small>${esc(x.note)}</small>` : ''}${x.optional ? ' <small>optional</small>' : ''}</span></li>`).join('')}
       </ul>
@@ -267,9 +259,16 @@ function renderChips() {
   const items = [['all', 'Alle']];
   if (vis.some((r) => state.favs.has(r.id))) items.push(['fav', '♥ Favoriten']);
   if (vis.some((r) => state.recent.includes(r.id))) items.push(['recent', 'Zuletzt gemixt']);
-  if (state.missing.size) items.push(['can', 'Jetzt mixbar']);
+  if (state.barSet) {
+    const sum = barSummary(vis, state.have);
+    items.push(['can', `Kann ich mixen · ${sum.can.length}`]);
+    if (sum.almost.length) items.push(['almost', `Fehlt 1 · ${sum.almost.length}`]);
+  } else {
+    items.push(['setup', 'Was kann ich mixen?']);
+  }
   items.push(...cats.map((c) => [`cat:${c}`, c]), ...cols.map((c) => [`tag:${c.id}`, c.name]));
   if (!items.some(([k]) => k === state.filter)) state.filter = 'all';
+  if (state.filter === 'setup') state.filter = 'all';
   $('#chips').innerHTML = items.map(([k, l]) =>
     `<button class="fchip${state.filter === k ? ' on' : ''}" data-filter="${esc(k)}" aria-pressed="${state.filter === k}">${esc(l)}</button>`).join('');
 }
@@ -285,15 +284,14 @@ function renderGrid() {
   $('#empty').hidden = list.length > 0;
   $('#empty').innerHTML = none
     ? 'Alle Getränke sind ausgeblendet. <button class="link" data-act="manage">Meine Bar bearbeiten</button>'
-    : state.filter === 'can'
-      ? 'Mit deinen Zutaten geht gerade nichts. <button class="link" data-act="manage">Meine Bar bearbeiten</button>'
+    : state.filter === 'can' || state.filter === 'almost'
+      ? `Mit deinen Zutaten geht ${state.filter === 'can' ? 'noch nichts' : 'hier nichts'}. <button class="link" data-act="manage-ings">Zutaten auswählen</button>`
       : 'Nichts gefunden. <button class="link" data-act="reset">Filter zurücksetzen</button>';
   const n = state.hidden.size;
   const note = $('#hiddenNote');
   note.hidden = n === 0 || none;
   note.innerHTML = `${plural(n, 'Getränk', 'Getränke')} ausgeblendet · <button class="link" data-act="manage">Meine Bar bearbeiten</button>`;
-  const badge = n + state.missing.size;
-  $('#manageCount').textContent = badge ? String(n || state.missing.size) : '';
+  $('#manageCount').textContent = n ? String(n) : '';
   const active = state.filter !== 'all' || state.query.trim();
   $('#resultCount').textContent = plural(list.length, 'Drink', 'Drinks');
   $('#resetBtn').hidden = !active;
@@ -330,10 +328,11 @@ function selectionRowHTML(r) {
     <span class="switch" aria-hidden="true"></span>
   </button>${r.custom ? `<button class="sel-del" data-delete="${r.id}" aria-label="${esc(r.name)} löschen">${ICON.trash}</button>` : ''}</li>`;
 }
-function ingRowHTML(e) {
-  const on = !state.missing.has(e.key);
-  return `<li class="sel-item"><button class="sel-row" data-ing="${esc(e.key)}" role="switch" aria-checked="${on}">
-    <span class="sel-name">${esc(e.name)}<small>für ${plural(e.drinks.size, 'Drink', 'Drinks')}</small></span>
+function ingRowHTML(e, unlock) {
+  const on = state.have.has(e.key);
+  const plus = !on && unlock.get(e.key);
+  return `<li class="sel-item" data-ingname="${esc(e.name.toLowerCase())}"><button class="sel-row ing-row" data-ing="${esc(e.key)}" role="switch" aria-checked="${on}">
+    <span class="sel-name">${esc(e.name)}<small>für ${plural(e.drinks.size, 'Drink', 'Drinks')}${plus ? ` · <em class="unlock">+${plus} mixbar</em>` : ''}</small></span>
     <span class="switch" aria-hidden="true"></span>
   </button></li>`;
 }
@@ -342,24 +341,39 @@ function selectionCount() {
 }
 function ingCount() {
   const all = allIngredients();
-  return `${all.filter((e) => !state.missing.has(e.key)).length} von ${all.length} vorhanden`;
+  return `${all.filter((e) => state.have.has(e.key)).length} von ${all.length} zu Hause`;
+}
+function barResultHTML() {
+  if (!state.barSet) return '<p class="bar-result idle">Noch nichts ausgewählt – hak an, was du da hast.</p>';
+  const { can, almost } = barSummary(visibleRecipes(), state.have);
+  return `<div class="bar-result"><p><b>${plural(can.length, 'Drink', 'Drinks')}</b> kannst du mixen${almost.length ? ` · bei ${almost.length} fehlt nur eine Zutat` : ''}</p>
+    ${can.length ? '<button class="btn primary" data-sheet="show-can">Anzeigen</button>'
+    : almost.length ? '<button class="btn ghost" data-sheet="show-almost">Fast mixbar</button>' : ''}</div>`;
 }
 function barBodyHTML() {
   if (state.barTab === 'ings') {
-    return `<p class="sheet-sub">Was fehlt, ausschalten – Drinks ohne alle Zutaten bekommen einen Hinweis, und der Filter „Jetzt mixbar“ zeigt, was geht.</p>
-      <div class="sel-bar"><span id="ingCount">${ingCount()}</span><span><button class="link" data-ingsel="all">Alles da</button></span></div>
-      <ul class="sel-list">${allIngredients().map(ingRowHTML).join('')}</ul>`;
+    const all = allIngredients();
+    const { unlock } = barSummary(visibleRecipes(), state.have);
+    const groups = [...new Set(all.map((e) => e.group))];
+    return `<p class="sheet-sub">Hak an, was du zu Hause hast – MixBar zeigt dir, was du damit mixen kannst.</p>
+      <div id="barResult">${barResultHTML()}</div>
+      <label class="search sheet-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="ingSearch" type="search" placeholder="Zutat suchen" autocomplete="off" value="${esc(state.ingQuery)}" aria-label="Zutat suchen"></label>
+      <div class="sel-bar"><span id="ingCount">${ingCount()}</span>
+        <span><button class="link" data-ingsel="all">Alle</button>${state.barSet ? '<button class="link" data-ingsel="reset">Zurücksetzen</button>' : ''}</span></div>
+      <div class="sel-list">${groups.map((g) => `<section class="sel-group"><h3>${esc(g)}</h3><ul>${all.filter((e) => e.group === g).map((e) => ingRowHTML(e, unlock)).join('')}</ul></section>`).join('')}</div>`;
   }
   return `<p class="sheet-sub">Was gerade nicht zur Auswahl steht, ausschalten – es verschwindet aus Übersicht, Filtern und Suche.</p>
     <div class="sel-bar"><span id="selCount">${selectionCount()}</span>
       <span><button class="link" data-sel="none">Alle aus</button><button class="link" data-sel="all">Alle ein</button></span></div>
     <ul class="sel-list">${orderedRecipes().map(selectionRowHTML).join('')}</ul>`;
 }
-function openManage() {
+function openManage(tab) {
+  if (tab) state.barTab = tab;
   openSheet(`<h2 class="sheet-title">Meine Bar</h2>
     <div class="seg" role="tablist" aria-label="Meine Bar">
-      <button role="tab" data-bartab="drinks" aria-selected="${state.barTab === 'drinks'}">Drinks</button>
-      <button role="tab" data-bartab="ings" aria-selected="${state.barTab === 'ings'}">Zutaten</button>
+      <button role="tab" data-bartab="ings" aria-selected="${state.barTab === 'ings'}">Zu Hause</button>
+      <button role="tab" data-bartab="drinks" aria-selected="${state.barTab === 'drinks'}">Drinks ausblenden</button>
     </div>
     <div class="bar-body" id="barBody" role="tabpanel">${barBodyHTML()}</div>
     <button class="sheet-btn" data-sheet="done">Fertig</button>`, { label: 'Meine Bar' });
@@ -371,6 +385,7 @@ function refreshBar() {
   b.innerHTML = barBodyHTML();
   const l = $('.sel-list', b);
   if (l) l.scrollTop = scroll;
+  filterIngs();
   $$('[data-bartab]').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.bartab === state.barTab)));
 }
 
@@ -527,13 +542,42 @@ function setHidden(ids, hide) {
   if (c) c.textContent = selectionCount();
   rerender();
 }
-function setMissing(keys, missing) {
-  keys.forEach((k) => (missing ? state.missing.add(k) : state.missing.delete(k)));
-  store.set('missing', [...state.missing]);
-  $$('#sheet [data-ing]').forEach((b) => b.setAttribute('aria-checked', String(!state.missing.has(b.dataset.ing))));
+function setHave(keys, have) {
+  keys.forEach((k) => (have ? state.have.add(k) : state.have.delete(k)));
+  state.barSet = true;
+  saveBar();
+}
+function resetBar() {
+  state.have.clear();
+  state.barSet = false;
+  if (state.filter === 'can' || state.filter === 'almost') state.filter = 'all';
+  saveBar();
+}
+function saveBar() {
+  store.set('have', [...state.have]);
+  store.set('barSet', state.barSet);
+  // Liste im Sheet an Ort und Stelle aktualisieren (Suche und Scroll-Position bleiben)
+  const { unlock } = barSummary(visibleRecipes(), state.have);
+  $$('#sheet [data-ing]').forEach((b) => {
+    const on = state.have.has(b.dataset.ing);
+    b.setAttribute('aria-checked', String(on));
+    const e = allIngredients().find((x) => x.key === b.dataset.ing);
+    const plus = !on && unlock.get(b.dataset.ing);
+    $('small', b).innerHTML = `für ${plural(e.drinks.size, 'Drink', 'Drinks')}${plus ? ` · <em class="unlock">+${plus} mixbar</em>` : ''}`;
+  });
   const c = $('#ingCount');
   if (c) c.textContent = ingCount();
+  const res = $('#barResult');
+  if (res) res.innerHTML = barResultHTML();
+  const reset = $('#sheet [data-ingsel="reset"]');
+  if (!state.barSet) reset?.remove();
+  else if (!reset) $('#sheet [data-ingsel="all"]')?.insertAdjacentHTML('afterend', '<button class="link" data-ingsel="reset">Zurücksetzen</button>');
   rerender();
+}
+function filterIngs() {
+  const q = state.ingQuery.trim().toLowerCase();
+  $$('#sheet [data-ingname]').forEach((li) => { li.hidden = !!q && !li.dataset.ingname.includes(q); });
+  $$('#sheet .sel-group').forEach((g) => { g.hidden = !$$('[data-ingname]', g).some((li) => !li.hidden); });
 }
 
 /* ───────────────────────── Detail / Mix-Modus ───────────────────────── */
@@ -562,7 +606,7 @@ function checklistHTML(r) {
   const row = (ing, i) => {
     const b = bottleInfo(ing, n);
     const l = litersText(ing, n);
-    const missing = state.missing.has(ingKey(ing)) && !ing.garnish;
+    const missing = isMissingIng(ing);
     const recipeAmt = state.units === 'cups' && ing.unit === 'cl' ? `Rezept ${nf(ing.amount * n)}${ing.amountMax ? `–${nf(ing.amountMax * n)}` : ''} cl` : '';
     const sub = [missing ? 'fehlt in deiner Bar' : '', ing.note, ing.optional ? 'optional' : '', recipeAmt, l ? `= ${l}` : ''].filter(Boolean).join(' · ');
     const on = set.has(i);
@@ -922,7 +966,7 @@ async function shareShopping() {
   const lines = r.ingredients.map((ing) => {
     const b = bottleInfo(ing, n);
     const amt = state.units === 'cups' && ing.unit === 'cl' ? `${nf(clMid(ing) * n)} cl` : amountText(ing, n); // Einkaufen in cl
-    return `• ${amt} ${ingName(ing, n)}${b ? ` (${b.text})` : ''}${state.missing.has(ingKey(ing)) ? ' – fehlt' : ''}`;
+    return `• ${amt} ${ingName(ing, n)}${b ? ` (${b.text})` : ''}${isMissingIng(ing) ? ' – fehlt' : ''}`;
   });
   const text = `Einkaufsliste – ${r.name} für ${plural(n, 'Drink', 'Drinks')}\n${lines.join('\n')}`;
   try {
@@ -1185,6 +1229,7 @@ function bindEvents() {
   $('#chips').addEventListener('click', (e) => {
     const b = e.target.closest('[data-filter]');
     if (!b) return;
+    if (b.dataset.filter === 'setup') { openManage('ings'); return; }
     state.filter = b.dataset.filter;
     haptic(5);
     renderChips();
@@ -1253,8 +1298,18 @@ function bindEvents() {
     const t = e.target.closest('[data-toggle]');
     if (t) { haptic(6); setHidden([t.dataset.toggle], !state.hidden.has(t.dataset.toggle)); return; }
     const ing = e.target.closest('[data-ing]');
-    if (ing) { haptic(6); setMissing([ing.dataset.ing], !state.missing.has(ing.dataset.ing)); return; }
-    if (e.target.closest('[data-ingsel]')) { setMissing([...state.missing], false); return; }
+    if (ing) { haptic(6); setHave([ing.dataset.ing], !state.have.has(ing.dataset.ing)); return; }
+    const isel = e.target.closest('[data-ingsel]');
+    if (isel) {
+      haptic(6);
+      if (isel.dataset.ingsel === 'all') setHave(allIngredients().map((x) => x.key), true);
+      else {
+        const before = { have: [...state.have], set: state.barSet };
+        resetBar();
+        toast('Zutaten zurückgesetzt', { action: 'Rückgängig', onAction: () => { state.have = new Set(before.have); state.barSet = before.set; saveBar(); } });
+      }
+      return;
+    }
     const sel = e.target.closest('[data-sel]');
     if (sel) {
       haptic(6);
@@ -1278,11 +1333,15 @@ function bindEvents() {
     const a = b.dataset.sheet;
     if (a === 'key-yes' && linkKey) { saveKey(linkKey); mixxer?.reconnect(); toast('Mixxer ist verbunden'); }
     if (a === 'key-yes' || a === 'key-no') linkKey = null;
+    if (a === 'show-can' || a === 'show-almost') { state.filter = a === 'show-can' ? 'can' : 'almost'; state.query = ''; $('#search').value = ''; rerender(); scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' }); }
     if (a === 'new') $('#photoInput').click();
     if (a === 'reset') resetPhoto();
     closeSheet();
   });
   $('#sheet').addEventListener('keydown', (e) => trapFocus(e, $('#sheet')));
+  $('#sheet').addEventListener('input', (e) => {
+    if (e.target.id === 'ingSearch') { state.ingQuery = e.target.value; filterIngs(); }
+  });
   $('#sheet').addEventListener('change', (e) => {
     if (!e.target.matches('[data-cup]')) return;
     const sizes = $$('#sheet [data-cup]').map((el) => parseFloat(String(el.value).replace(',', '.'))).filter((x) => x > 0);
@@ -1306,7 +1365,8 @@ function bindEvents() {
     const u = e.target.closest('[data-units]');
     if (u) { setUnits(u.dataset.units); return; }
     if (e.target.closest('#detail')) return;
-    if (e.target.closest('[data-act="manage"]')) openManage();
+    if (e.target.closest('[data-act="manage-ings"]')) openManage('ings');
+    else if (e.target.closest('[data-act="manage"]')) openManage();
     else if (e.target.closest('[data-act="settings"]')) openSettings();
     else if (e.target.closest('[data-act="reset"]')) {
       state.filter = 'all';
@@ -1347,6 +1407,15 @@ async function init() {
   state.recipes = [...data.recipes, ...custom];
   state.collections = data.collections || [];
   state.photos = photos;
+  // Früher: „fehlt“-Liste → jetzt: „zu Hause“-Liste
+  const oldMissing = store.get('missing', null);
+  if (Array.isArray(oldMissing) && oldMissing.length && !store.get('barSet', false)) {
+    state.have = new Set(allIngredients().map((e) => e.key).filter((k) => !oldMissing.includes(k)));
+    state.barSet = true;
+    store.set('have', [...state.have]);
+    store.set('barSet', true);
+  }
+  try { localStorage.removeItem('missing'); } catch { /* egal */ }
   const known = new Set(state.recipes.map((r) => r.id));
   state.recent = state.recent.filter((id) => known.has(id));
   mixxer = initMixxer({
@@ -1356,6 +1425,12 @@ async function init() {
     open: (id) => openDetail(id),
     esc, toast, haptic, drinkArt, amountText,
     sample: capability('sample'),
+    // Vorschlag „Mit meinen Zutaten“, sobald die Bar ausgewählt ist
+    suggestions: () => {
+      if (!state.barSet || !state.have.size) return [];
+      const names = allIngredients().filter((e) => state.have.has(e.key)).map((e) => e.name);
+      return [{ label: 'Mit meinen Zutaten', text: `Ein neuer Drink, den ich nur mit dem mixen kann, was ich zu Hause habe (dazu Eis, Wasser, Zucker): ${names.join(', ')}` }];
+    },
   });
   rerender();
   if (inClaude()) initCloud().catch(() => {});
